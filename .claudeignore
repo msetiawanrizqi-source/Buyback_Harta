@@ -1,0 +1,23 @@
+# Dependensi & Vendor
+node_modules/
+vendor/
+
+# Direktori Version Control & Build
+.git/
+dist/
+build/
+public/build/
+storage/*.sql
+
+# Log & File Temporary
+*.log
+.env
+.env.local
+tmp/
+cache/
+
+# File Media / Aset Berat
+*.zip
+*.tar.gz
+*.pdf
+public/storage/

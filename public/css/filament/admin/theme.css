@@ -1,0 +1,4054 @@
+:root {
+    font-family: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+    scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+    display: none;
+}
+
+.fi-sidebar-nav {
+    scrollbar-width: none;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar {
+    display: none;
+}
+
+.fi-sidebar,
+.fi-sidebar-header {
+    background-color: #fff !important;
+}
+
+.fi-sidebar {
+    color: #514d43;
+    height: 100dvh;
+    overflow: hidden;
+    border-right: 1px solid #d4d4d8;
+}
+
+.dark .fi-sidebar,
+.dark .fi-sidebar-header {
+    background-color: #211f1a !important;
+}
+
+.dark .fi-sidebar {
+    color: #eee7d6;
+    border-right-color: rgb(240 205 88 / 18%);
+}
+
+@media (min-width: 1024px) {
+    .fi-sidebar:not(.fi-sidebar-open) {
+        width: var(--collapsed-sidebar-width);
+    }
+
+    .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile {
+        padding-inline: 0.5rem;
+    }
+
+    .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-identity {
+        justify-content: center;
+    }
+
+    .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-copy,
+    .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-account,
+    .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-action span,
+    .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-logout span {
+        display: none;
+    }
+
+    .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-action,
+    .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-logout {
+        justify-content: center;
+        padding-inline: 0;
+    }
+}
+
+.fi-sidebar-nav {
+    min-height: 0;
+    flex: 1 1 auto;
+    overscroll-behavior: contain;
+}
+
+.fi-sidebar-group-label {
+    color: #81775f !important;
+}
+
+.fi-sidebar-item-label,
+.fi-sidebar-item-icon,
+.fi-sidebar-group-collapse-button {
+    color: #59564e !important;
+}
+
+.fi-sidebar-item-button:hover {
+    background-color: rgb(201 151 0 / 12%) !important;
+}
+
+.fi-sidebar-item.fi-active .fi-sidebar-item-button {
+    background-color: rgb(201 151 0 / 18%) !important;
+    box-shadow: inset 3px 0 #c99700;
+    color: #765900 !important;
+}
+
+.fi-sidebar-item.fi-active .fi-sidebar-item-label,
+.fi-sidebar-item.fi-active .fi-sidebar-item-icon {
+    color: #765900 !important;
+}
+
+.dark .fi-sidebar-group-label {
+    color: #c3b99f !important;
+}
+
+.dark .fi-sidebar-item-label,
+.dark .fi-sidebar-item-icon,
+.dark .fi-sidebar-group-collapse-button {
+    color: #e3dccb !important;
+}
+
+.dark .fi-sidebar-item-button:hover {
+    background-color: rgb(201 151 0 / 18%) !important;
+}
+
+.dark .fi-sidebar-item.fi-active .fi-sidebar-item-button {
+    background-color: rgb(201 151 0 / 30%) !important;
+    box-shadow: inset 3px 0 #ffd84d;
+    color: #ffd84d !important;
+}
+
+.dark .fi-sidebar-item.fi-active .fi-sidebar-item-label,
+.dark .fi-sidebar-item.fi-active .fi-sidebar-item-icon {
+    color: #ffd84d !important;
+}
+
+.fi-btn-color-primary:not(.fi-btn-outlined) {
+    border-color: #a87900 !important;
+    background-color: #c99700 !important;
+    box-shadow: 0 2px 0 #8c6500;
+    color: #211f1a !important;
+    font-weight: 700;
+}
+
+.fi-btn-color-primary:not(.fi-btn-outlined):hover {
+    border-color: #b88600 !important;
+    background-color: #e0ad12 !important;
+}
+
+.fi-sidebar-header {
+    min-height: 8rem;
+    position: relative;
+    border-bottom: 1px solid #f0f0ef;
+}
+
+.dark .fi-sidebar-header {
+    border-bottom-color: rgb(240 205 88 / 18%);
+}
+
+.fi-sidebar-header > div:first-child {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.fi-sidebar-header .fi-logo {
+    width: 11rem;
+    max-width: 100%;
+    object-fit: contain;
+    object-position: center;
+}
+
+.fi-sidebar-header > button {
+    position: absolute;
+    right: 1rem;
+}
+
+.fi-ta-ctn:has(> .fi-ta-pagination) {
+    display: flex;
+    min-height: max(20rem, calc(100vh - 17rem));
+    flex-direction: column;
+}
+
+.fi-ta-ctn > .fi-ta-pagination {
+    margin-top: auto;
+}
+
+.fi-topbar {
+    display: none;
+}
+
+.fi-topbar > nav {
+    height: 3rem;
+    min-height: 3rem;
+    background-color: transparent;
+    box-shadow: none;
+}
+
+.fi-topbar .fi-user-menu {
+    display: none;
+}
+
+.admin-sidebar-profile {
+    display: grid;
+    flex: 0 0 auto;
+    gap: 0.15rem;
+    border-top: 1px solid #e5e7eb;
+    background: #fff;
+    box-shadow: 0 -3px 10px rgb(24 24 27 / 4%);
+    padding: 0.6rem 0.75rem 0.45rem;
+    color: #514d43;
+}
+
+.admin-sidebar-profile-identity {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.05rem 0 0.45rem;
+}
+
+.admin-sidebar-profile-identity .fi-user-avatar {
+    width: 2.75rem;
+    height: 2.75rem;
+    flex: none;
+    border: 1px solid rgb(255 216 77 / 36%);
+}
+
+.admin-sidebar-profile-copy {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 0.1rem;
+}
+
+.admin-sidebar-profile-copy span {
+    overflow: hidden;
+    color: #29261f;
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.admin-sidebar-profile-copy small {
+    overflow: hidden;
+    color: #746d5f;
+    font-size: 0.68rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.admin-sidebar-profile-account {
+    display: flex;
+    width: 1.75rem;
+    height: 1.75rem;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.4rem;
+    color: #9a7628;
+}
+
+.admin-sidebar-profile-account:hover,
+.admin-sidebar-profile-account:focus-visible {
+    background: rgb(201 151 0 / 14%);
+    color: #765900;
+}
+
+.admin-sidebar-profile-action,
+.admin-sidebar-profile-logout {
+    display: flex;
+    width: 100%;
+    min-height: 2.45rem;
+    align-items: center;
+    gap: 0.65rem;
+    border: 1px solid #e1d4ae;
+    border-radius: 0.35rem;
+    padding: 0.45rem 0.7rem;
+    color: #765900;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-align: left;
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.admin-sidebar-profile-action {
+    background: #f1ead8;
+}
+
+.admin-sidebar-profile-action:hover,
+.admin-sidebar-profile-action:focus-visible {
+    border-color: #c9ad63;
+    background: #e9dfc2;
+}
+
+.admin-sidebar-profile-logout {
+    border-color: transparent;
+    background: transparent;
+    color: #625e54;
+}
+
+.admin-sidebar-profile-logout:hover,
+.admin-sidebar-profile-logout:focus-visible {
+    background: rgb(64 54 29 / 7%);
+    color: #765900;
+}
+
+.admin-sidebar-profile-logout svg {
+    color: #e87568;
+}
+
+.dark .admin-sidebar-profile {
+    border-color: rgb(255 216 77 / 48%);
+    background: #211f1a;
+    box-shadow: 0 -5px 14px rgb(0 0 0 / 18%);
+    color: #eee7d6;
+}
+
+.dark .admin-sidebar-profile-copy span {
+    color: #f4efe2;
+}
+
+.dark .admin-sidebar-profile-copy small {
+    color: #c3b99f;
+}
+
+.dark .admin-sidebar-profile-account {
+    color: #d9b64c;
+}
+
+.dark .admin-sidebar-profile-account:hover,
+.dark .admin-sidebar-profile-account:focus-visible {
+    background: rgb(201 151 0 / 24%);
+    color: #ffdc62;
+}
+
+.dark .admin-sidebar-profile-action,
+.dark .admin-sidebar-profile-logout {
+    border-color: rgb(255 216 77 / 27%);
+    color: #e9bd48;
+}
+
+.dark .admin-sidebar-profile-action {
+    background: #30291c;
+}
+
+.dark .admin-sidebar-profile-action:hover,
+.dark .admin-sidebar-profile-action:focus-visible {
+    border-color: rgb(255 216 77 / 55%);
+    background: #40351e;
+}
+
+.dark .admin-sidebar-profile-logout {
+    border-color: transparent;
+    background: transparent;
+    color: #d2c9b7;
+}
+
+.dark .admin-sidebar-profile-logout:hover,
+.dark .admin-sidebar-profile-logout:focus-visible {
+    background: rgb(255 255 255 / 6%);
+    color: #ffdc62;
+}
+
+@media (max-width: 1023px) {
+    .fi-topbar {
+        display: block;
+    }
+}
+
+.fi-main {
+    max-width: 100%;
+}
+
+.fi-main-ctn {
+    transition: none !important;
+}
+
+.manual-checklist-page {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
+.manual-checklist-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.manual-checklist-type-select,
+.manual-checklist-field {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.manual-checklist-field-label {
+    color: rgb(var(--gray-700));
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.5rem;
+}
+
+.dark .manual-checklist-field-label {
+    color: rgb(var(--gray-200));
+}
+
+.manual-checklist-field-hint,
+.manual-checklist-field-hint-inline {
+    color: rgb(var(--gray-500));
+    font-size: 0.75rem;
+    line-height: 1rem;
+}
+
+.dark .manual-checklist-field-hint,
+.dark .manual-checklist-field-hint-inline {
+    color: rgb(var(--gray-400));
+}
+
+.manual-checklist-field-error,
+.manual-checklist-error {
+    color: rgb(var(--danger-600));
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+.dark .manual-checklist-field-error,
+.dark .manual-checklist-error {
+    color: rgb(var(--danger-400));
+}
+
+.manual-checklist-form-grid {
+    display: grid;
+    gap: 1.25rem;
+}
+
+.manual-checklist-option-config {
+    display: grid;
+    gap: 1rem;
+    margin-top: 1.5rem;
+    border-top: 1px solid rgb(var(--gray-200));
+    padding-top: 1.25rem;
+}
+
+.dark .manual-checklist-option-config {
+    border-color: rgb(var(--gray-700));
+}
+
+.manual-checklist-option-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.manual-checklist-option-header h3 {
+    color: rgb(var(--gray-950));
+    font-size: 0.9375rem;
+    font-weight: 600;
+}
+
+.dark .manual-checklist-option-header h3 {
+    color: rgb(var(--gray-50));
+}
+
+.manual-checklist-option-header p {
+    margin-top: 0.25rem;
+    color: rgb(var(--gray-500));
+    font-size: 0.8125rem;
+}
+
+.dark .manual-checklist-option-header p {
+    color: rgb(var(--gray-400));
+}
+
+.manual-checklist-option-list {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.manual-checklist-option-row {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 2fr) minmax(0, 1.15fr) minmax(6.5rem, 0.65fr) 2rem;
+    align-items: start;
+    gap: 1rem;
+    border: 1px solid rgb(var(--gray-200));
+    border-radius: 0.75rem;
+    background: rgb(var(--gray-50));
+    padding: 0.75rem;
+}
+
+.dark .manual-checklist-option-row {
+    border-color: rgb(var(--gray-700));
+    background: rgb(var(--gray-800) / 0.45);
+}
+
+.manual-checklist-option-number {
+    display: grid;
+    width: 1.75rem;
+    height: 1.75rem;
+    place-items: center;
+    align-self: center;
+    border-radius: 9999px;
+    background: rgb(var(--gray-200));
+    color: rgb(var(--gray-700));
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.dark .manual-checklist-option-number {
+    background: rgb(var(--gray-700));
+    color: rgb(var(--gray-100));
+}
+
+.manual-checklist-option-label-field {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+.manual-checklist-option-result-field {
+    grid-column: 3;
+    grid-row: 1;
+}
+
+.manual-checklist-option-reason {
+    grid-column: 2 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 0.6fr);
+    align-items: center;
+    gap: 0.75rem;
+    border-top: 1px solid rgb(var(--gray-200));
+    padding-top: 0.75rem;
+}
+
+.dark .manual-checklist-option-reason {
+    border-color: rgb(var(--gray-700));
+}
+
+.manual-checklist-option-remove {
+    grid-column: 5;
+    grid-row: 1;
+    align-self: center;
+}
+
+.manual-checklist-option-label {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+.manual-checklist-option-result {
+    grid-column: 3;
+    grid-row: 1;
+}
+
+.manual-checklist-option-weight {
+    grid-column: 4;
+    grid-row: 1;
+}
+
+.manual-checklist-required-weight {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(8rem, 0.3fr);
+    align-items: end;
+    gap: 0.75rem;
+}
+
+#checklist-weight-percentage,
+[id^="response-option-weight-"] {
+    appearance: textfield;
+    min-width: 0;
+}
+
+#checklist-weight-percentage::-webkit-inner-spin-button,
+#checklist-weight-percentage::-webkit-outer-spin-button,
+[id^="response-option-weight-"]::-webkit-inner-spin-button,
+[id^="response-option-weight-"]::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+}
+
+.manual-checklist-required {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    border: 1px solid rgb(var(--gray-200));
+    border-radius: 0.75rem;
+    padding: 0.875rem 1rem;
+    cursor: pointer;
+}
+
+.dark .manual-checklist-required {
+    border-color: rgb(var(--gray-700));
+}
+
+.manual-checklist-required input {
+    margin-top: 0.2rem;
+}
+
+.manual-checklist-required > span {
+    display: grid;
+    gap: 0.2rem;
+}
+
+.manual-checklist-required-title {
+    color: rgb(var(--gray-800));
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.dark .manual-checklist-required-title {
+    color: rgb(var(--gray-100));
+}
+
+.manual-checklist-required-description {
+    color: rgb(var(--gray-500));
+    font-size: 0.75rem;
+    line-height: 1rem;
+}
+
+.dark .manual-checklist-required-description {
+    color: rgb(var(--gray-400));
+}
+
+.manual-checklist-form-footer {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 1.25rem;
+    border-top: 1px solid rgb(var(--gray-200));
+    padding-top: 1rem;
+}
+
+.dark .manual-checklist-form-footer {
+    border-color: rgb(var(--gray-700));
+}
+
+.manual-checklist-list {
+    margin: -0.5rem -0.75rem;
+}
+
+.manual-checklist-matrix-wrap {
+    overflow-x: auto;
+    margin: -0.5rem -0.75rem;
+}
+
+.manual-checklist-matrix {
+    width: 100%;
+    min-width: 48rem;
+    border-collapse: collapse;
+    color: rgb(var(--gray-700));
+    font-size: 0.8rem;
+}
+
+.manual-checklist-matrix th,
+.manual-checklist-matrix td {
+    border-bottom: 1px solid rgb(var(--gray-200));
+    padding: 0.8rem;
+    text-align: center;
+    vertical-align: middle;
+}
+
+.manual-checklist-matrix thead th {
+    background: rgb(var(--gray-100));
+    color: rgb(var(--gray-700));
+    font-weight: 600;
+}
+
+.manual-checklist-matrix tbody th {
+    min-width: 12rem;
+    text-align: left;
+}
+
+.manual-checklist-matrix tbody th strong,
+.manual-checklist-matrix tbody th small {
+    display: block;
+}
+
+.manual-checklist-matrix tbody th small {
+    margin-top: 0.25rem;
+    color: rgb(var(--gray-500));
+    font-size: 0.7rem;
+    font-weight: 400;
+}
+
+.manual-checklist-matrix-result {
+    display: inline-flex;
+    border-radius: 9999px;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.68rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.manual-checklist-matrix-result.is-pass {
+    background: rgb(var(--success-100));
+    color: rgb(var(--success-700));
+}
+
+.manual-checklist-matrix-result.is-fail {
+    background: rgb(var(--danger-100));
+    color: rgb(var(--danger-700));
+}
+
+.manual-checklist-matrix-empty {
+    color: rgb(var(--gray-400));
+}
+
+.dark .manual-checklist-matrix {
+    color: rgb(var(--gray-200));
+}
+
+.dark .manual-checklist-matrix th,
+.dark .manual-checklist-matrix td {
+    border-color: rgb(var(--gray-700));
+}
+
+.dark .manual-checklist-matrix thead th {
+    background: rgb(var(--gray-800));
+    color: rgb(var(--gray-100));
+}
+
+.dark .manual-checklist-matrix tbody th small {
+    color: rgb(var(--gray-400));
+}
+
+.dark .manual-checklist-matrix-result.is-pass {
+    background: rgb(var(--success-500) / 0.15);
+    color: rgb(var(--success-400));
+}
+
+.dark .manual-checklist-matrix-result.is-fail {
+    background: rgb(var(--danger-500) / 0.15);
+    color: rgb(var(--danger-400));
+}
+
+.dark .manual-checklist-matrix-empty {
+    color: rgb(var(--gray-500));
+}
+
+.manual-checklist-row {
+    display: grid;
+    grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 1rem;
+    border-bottom: 1px solid rgb(var(--gray-200));
+    padding: 1rem 0.75rem;
+    transition: background-color 150ms ease;
+}
+
+.manual-checklist-row:last-child {
+    border-bottom: 0;
+}
+
+.manual-checklist-row:hover {
+    background: rgb(var(--gray-50));
+}
+
+.dark .manual-checklist-row {
+    border-color: rgb(var(--gray-700));
+}
+
+.dark .manual-checklist-row:hover {
+    background: rgb(var(--gray-800));
+}
+
+.manual-checklist-order {
+    display: flex;
+    width: 2.25rem;
+    height: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: rgb(var(--primary-50));
+    color: rgb(var(--primary-700));
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.dark .manual-checklist-order {
+    background: rgb(212 175 55 / 0.14);
+    color: rgb(var(--primary-300));
+}
+
+.manual-checklist-row-content {
+    display: grid;
+    min-width: 0;
+    gap: 0.35rem;
+}
+
+.manual-checklist-row-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.manual-checklist-row-heading h3 {
+    margin-right: 0.25rem;
+    color: rgb(var(--gray-950));
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.35rem;
+}
+
+.dark .manual-checklist-row-heading h3 {
+    color: rgb(var(--gray-50));
+}
+
+.manual-checklist-row-description {
+    overflow: hidden;
+    color: rgb(var(--gray-500));
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    text-overflow: ellipsis;
+}
+
+.dark .manual-checklist-row-description {
+    color: rgb(var(--gray-400));
+}
+
+.manual-checklist-summary-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin-top: 0.2rem;
+}
+
+.manual-checklist-summary-option {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid rgb(var(--gray-200));
+    border-radius: 9999px;
+    background: rgb(var(--gray-50));
+    padding: 0.15rem 0.55rem;
+    color: rgb(var(--gray-700));
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1rem;
+}
+
+.manual-checklist-summary-option.is-pass {
+    border-color: rgb(22 163 74 / 0.25);
+    background: rgb(22 163 74 / 0.08);
+    color: rgb(21 128 61);
+}
+
+.manual-checklist-summary-option.is-fail {
+    border-color: rgb(var(--danger-600) / 0.25);
+    background: rgb(var(--danger-600) / 0.08);
+    color: rgb(var(--danger-600));
+}
+
+.manual-checklist-summary-option small {
+    margin-left: 0.3rem;
+    opacity: 0.75;
+    font-size: 0.625rem;
+}
+
+.manual-checklist-reason-summary {
+    align-self: center;
+    color: rgb(var(--gray-500));
+    font-size: 0.6875rem;
+}
+
+.dark .manual-checklist-summary-option {
+    border-color: rgb(var(--gray-700));
+    background: rgb(var(--gray-800));
+    color: rgb(var(--gray-200));
+}
+
+.dark .manual-checklist-summary-option.is-pass {
+    border-color: rgb(74 222 128 / 0.25);
+    background: rgb(22 163 74 / 0.12);
+    color: rgb(134 239 172);
+}
+
+.dark .manual-checklist-summary-option.is-fail {
+    border-color: rgb(248 113 113 / 0.25);
+    background: rgb(220 38 38 / 0.12);
+    color: rgb(252 165 165);
+}
+
+.dark .manual-checklist-reason-summary {
+    color: rgb(var(--gray-400));
+}
+
+.manual-checklist-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.manual-checklist-empty {
+    display: grid;
+    justify-items: center;
+    gap: 0.5rem;
+    border: 1px dashed rgb(var(--gray-300));
+    border-radius: 0.75rem;
+    padding: 2.5rem 1rem;
+    text-align: center;
+}
+
+.dark .manual-checklist-empty {
+    border-color: rgb(var(--gray-700));
+}
+
+.manual-checklist-empty-icon {
+    width: 2rem;
+    height: 2rem;
+    color: rgb(var(--gray-400));
+}
+
+.manual-checklist-empty-title {
+    color: rgb(var(--gray-800));
+    font-size: 0.9375rem;
+    font-weight: 600;
+}
+
+.dark .manual-checklist-empty-title {
+    color: rgb(var(--gray-100));
+}
+
+.manual-checklist-empty-description {
+    color: rgb(var(--gray-500));
+    font-size: 0.8125rem;
+}
+
+.dark .manual-checklist-empty-description {
+    color: rgb(var(--gray-400));
+}
+
+@media (min-width: 48rem) {
+    .manual-checklist-toolbar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: end;
+    }
+
+    .manual-checklist-form-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .manual-checklist-row {
+        min-height: 5rem;
+    }
+}
+
+@media (max-width: 40rem) {
+    .manual-checklist-option-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .manual-checklist-option-row {
+        grid-template-columns: 2rem minmax(0, 1fr) auto;
+    }
+
+    .manual-checklist-option-label {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .manual-checklist-option-result,
+    .manual-checklist-option-weight {
+        grid-column: 2 / 4;
+    }
+
+    .manual-checklist-option-result {
+        grid-row: 2;
+    }
+
+    .manual-checklist-option-weight {
+        grid-row: 3;
+    }
+
+    .manual-checklist-option-reason {
+        grid-column: 2 / 4;
+        grid-row: 4;
+        grid-template-columns: 1fr;
+    }
+
+    .manual-checklist-option-remove {
+        grid-column: 3;
+        grid-row: 1;
+    }
+
+    .manual-checklist-required-weight {
+        grid-template-columns: 1fr;
+    }
+
+    .manual-checklist-row {
+        grid-template-columns: 2.25rem minmax(0, 1fr);
+        gap: 0.75rem;
+    }
+
+    .manual-checklist-order {
+        width: 2rem;
+        height: 2rem;
+    }
+
+    .manual-checklist-row-actions {
+        grid-column: 2;
+        justify-content: flex-start;
+    }
+}
+
+@media (min-width: 40.001rem) and (max-width: 48rem) {
+    .manual-checklist-option-row {
+        grid-template-columns: 2rem minmax(0, 1fr) minmax(8rem, 0.7fr) minmax(6rem, 0.45fr) 2rem;
+        gap: 0.625rem;
+    }
+
+    .manual-checklist-option-remove {
+        align-self: center;
+    }
+}
+
+.fi-header-heading {
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+}
+
+.receipt-progress {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1.25rem;
+    padding: 1.1rem 1.35rem;
+    border: 1px solid rgb(228 228 231);
+    border-radius: 1rem;
+    background: #fff;
+    box-shadow: 0 8px 24px rgb(24 24 27 / 3%);
+}
+
+.receipt-progress-step {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.75rem;
+    color: #71717a;
+}
+
+.receipt-progress-step:not(:last-child)::after {
+    height: 1px;
+    flex: 1;
+    background: #e4e4e7;
+    content: "";
+}
+
+.receipt-progress-number {
+    display: grid;
+    width: 2.15rem;
+    height: 2.15rem;
+    flex: 0 0 2.15rem;
+    place-items: center;
+    border-radius: 9999px;
+    background: #f4f4f5;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.receipt-progress-step.is-active .receipt-progress-number {
+    background: #c99700;
+    color: #211f1a;
+    box-shadow: 0 0 0 4px rgb(201 151 0 / 18%);
+}
+
+.receipt-progress-step.is-complete .receipt-progress-number {
+    background: #eef5ef;
+    color: #4b8c68;
+}
+
+.receipt-progress-copy {
+    display: grid;
+    gap: 0.15rem;
+    font-size: 0.75rem;
+}
+
+.receipt-progress-copy strong {
+    font-weight: 600;
+}
+
+.receipt-progress-copy small {
+    color: #a1a1aa;
+}
+
+.receipt-progress-step.is-active .receipt-progress-copy small {
+    color: #8c6500;
+    font-weight: 700;
+}
+
+.receipt-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 1rem;
+}
+
+.compact-item-type-targets {
+    width: 100%;
+    max-width: 42rem;
+}
+
+.compact-item-type-targets .fi-fo-repeater-item {
+    position: relative;
+}
+
+.compact-item-type-targets .fi-fo-repeater-item-header {
+    position: absolute;
+    z-index: 1;
+    top: 0.35rem;
+    right: 0.5rem;
+    padding: 0;
+    border: 0;
+}
+
+.compact-item-type-targets .fi-fo-repeater-item-content {
+    padding: 0.75rem 2.75rem 0.5rem 0.75rem;
+}
+
+.compact-item-type-targets .fi-fo-repeater-item-content > .grid {
+    row-gap: 0.5rem;
+    column-gap: 0.75rem;
+}
+
+.compact-item-type-targets .fi-fo-repeater-item-content {
+    border-top: 0;
+}
+
+.compact-item-type-targets .fi-fo-repeater > ul > .items-start {
+    gap: 0.5rem;
+}
+
+.compact-item-type-targets .fi-fo-repeater > div:last-child > .fi-btn {
+    min-height: 2.25rem;
+}
+
+.buyback-verification-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(19rem, 0.85fr);
+    align-items: start;
+    gap: 1.4rem;
+}
+
+.buyback-scanner-card,
+.buyback-guide-card,
+.buyback-scanned-items,
+.buyback-receipt-summary {
+    border: 1px solid #e4e4e7;
+    border-radius: 1rem;
+    background: #fff;
+    box-shadow: 0 10px 30px rgb(24 24 27 / 4%);
+}
+
+.buyback-scanner-card {
+    padding: 1.5rem;
+}
+
+.buyback-scanner-heading,
+.buyback-scanned-items-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.buyback-scanner-heading h2,
+.buyback-guide-card h2,
+.buyback-scanned-items h2,
+.buyback-receipt-summary h2 {
+    color: #27272a;
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+}
+
+.buyback-scanner-heading p {
+    margin-top: 0.35rem;
+    color: #71717a;
+    font-size: 0.8rem;
+    line-height: 1.55;
+}
+
+.buyback-scanner-ready {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: 9999px;
+    background: #f6f1e5;
+    padding: 0.4rem 0.7rem;
+    color: #98712d;
+    font-size: 0.7rem;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.buyback-scanner-ready span {
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 9999px;
+    background: #aa812f;
+}
+
+.buyback-scanner-ready.is-active {
+    background: #eaf5ed;
+    color: #39754a;
+}
+
+.buyback-scanner-ready.is-active span {
+    background: #3f9a5b;
+    box-shadow: 0 0 0 3px rgb(63 154 91 / 13%);
+}
+
+.buyback-scan-mode {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    margin-top: 1rem;
+}
+
+.buyback-scan-mode-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border: 1px solid #e4e4e7;
+    border-radius: 0.6rem;
+    background: #fff;
+    padding: 0.6rem 0.85rem;
+    color: #52525b;
+    font-size: 0.78rem;
+    font-weight: 600;
+    transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.buyback-scan-mode-button:hover {
+    border-color: #d4af37;
+    background: #fbf7eb;
+    color: #74591e;
+}
+
+.buyback-scan-mode-button.is-active {
+    border-color: #a87900;
+    background: #ffefb3;
+    color: #624700;
+    box-shadow: inset 0 0 0 1px rgb(201 151 0 / 28%), 0 2px 8px rgb(140 101 0 / 12%);
+}
+
+.buyback-scan-mode-button:focus-visible,
+.buyback-hardware-scanner input:focus-visible {
+    outline: 3px solid rgb(212 175 55 / 40%);
+    outline-offset: 2px;
+}
+
+.buyback-scan-area {
+    position: relative;
+    display: grid;
+    min-height: 19rem;
+    margin-top: 1.35rem;
+    overflow: hidden;
+    place-items: center;
+    border: 1px solid #e8e3d8;
+    border-radius: 0.85rem;
+    background:
+        radial-gradient(ellipse at 50% 40%, rgb(255 255 255 / 92%), transparent 68%),
+        linear-gradient(145deg, #f7f5ef, #f1eee5);
+    isolation: isolate;
+}
+
+.buyback-hardware-scanner {
+    display: grid;
+    width: min(32rem, 100%);
+    justify-items: center;
+    gap: 0.8rem;
+    padding: 2rem;
+    color: #80601e;
+    text-align: center;
+}
+
+.buyback-hardware-scanner h3 {
+    margin: 0;
+    color: #27272a;
+    font-size: 1.05rem;
+    font-weight: 650;
+}
+
+.buyback-hardware-scanner p,
+.buyback-hardware-scanner small {
+    margin: 0;
+    color: #71717a;
+    font-size: 0.8rem;
+    line-height: 1.55;
+}
+
+.buyback-hardware-scanner input {
+    width: 100%;
+    border: 1px solid #d4af37;
+    border-radius: 0.65rem;
+    background: #fff;
+    padding: 0.8rem 1rem;
+    color: #27272a;
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+.buyback-hardware-scanner input::placeholder {
+    color: #a1a1aa;
+}
+
+.buyback-scan-area.is-active {
+    border-color: #bda355;
+    background: #18181b;
+}
+
+.buyback-qr-placeholder {
+    display: grid;
+    justify-items: center;
+    gap: 1rem;
+    padding: 1.75rem;
+    text-align: center;
+}
+
+.buyback-qr-placeholder svg {
+    width: min(13rem, 100%);
+    padding: 1rem 1.2rem 0.55rem;
+    border: 1px solid #e8e2d5;
+    border-radius: 0.7rem;
+    background: rgb(255 255 255 / 90%);
+    fill: #27272a;
+    box-shadow: 0 8px 18px rgb(39 39 42 / 5%);
+}
+
+.buyback-camera-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+    border: 1px solid #d4af37;
+    border-radius: 0.6rem;
+    background: #fff;
+    padding: 0.65rem 0.95rem;
+    color: #74591e;
+    font-size: 0.8rem;
+    font-weight: 600;
+    transition: background-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.buyback-camera-button:hover:not(:disabled) {
+    background: #fbf7eb;
+    box-shadow: 0 5px 14px rgb(116 89 30 / 12%);
+    transform: translateY(-1px);
+}
+
+.buyback-camera-button:focus-visible,
+.buyback-camera-stop:focus-visible {
+    outline: 3px solid rgb(212 175 55 / 42%);
+    outline-offset: 2px;
+}
+
+.buyback-camera-button:disabled {
+    cursor: wait;
+    opacity: 0.7;
+}
+
+.buyback-camera-reader {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 19rem;
+    overflow: hidden;
+}
+
+.buyback-camera-reader video {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover;
+}
+
+.buyback-camera-reader #qr-shaded-region {
+    border-color: rgb(24 24 27 / 58%) !important;
+}
+
+.buyback-camera-reader #qr-shaded-region > div {
+    background-color: #e6c85c !important;
+}
+
+.buyback-camera-stop {
+    position: absolute;
+    inset-block-start: 0.85rem;
+    inset-inline-end: 0.85rem;
+    z-index: 2;
+    border: 1px solid rgb(255 255 255 / 20%);
+    border-radius: 0.5rem;
+    background: rgb(24 24 27 / 82%);
+    padding: 0.5rem 0.7rem;
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 650;
+    backdrop-filter: blur(8px);
+}
+
+.buyback-camera-stop:hover {
+    background: #18181b;
+}
+
+.buyback-scanner-hint,
+.buyback-scan-status {
+    padding-top: 0.85rem;
+    color: #71717a;
+    font-size: 0.78rem;
+    line-height: 1.55;
+}
+
+.buyback-scan-status.is-active {
+    color: #39754a;
+}
+
+.buyback-scan-status.is-error {
+    color: #b42318;
+}
+
+.buyback-scan-result {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-top: 0.85rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.buyback-scan-result.is-success {
+    color: #8c692b;
+}
+
+.buyback-scan-result.is-error {
+    color: #c2413a;
+}
+
+.buyback-manual-entry {
+    margin-top: 1.2rem;
+    border-top: 1px solid #e4e4e7;
+    padding-top: 1.2rem;
+}
+
+.buyback-manual-entry label {
+    display: block;
+    margin-bottom: 0.45rem;
+    color: #52525b;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.buyback-manual-controls {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.65rem;
+}
+
+.buyback-manual-controls input {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid #e4e4e7;
+    border-radius: 0.5rem;
+    background: #fff;
+    padding: 0.7rem 0.8rem;
+    color: #27272a;
+    font-size: 0.85rem;
+}
+
+.buyback-manual-controls input:focus {
+    border-color: #b79643;
+    outline: 2px solid rgb(212 175 55 / 20%);
+}
+
+.buyback-input-error {
+    padding-top: 0.4rem;
+    color: #c2413a;
+    font-size: 0.75rem;
+}
+
+.buyback-verification-aside {
+    display: grid;
+    gap: 1rem;
+}
+
+.buyback-guide-card {
+    padding: 1.35rem;
+}
+
+.buyback-guide-card ol {
+    display: grid;
+    gap: 1.1rem;
+    padding-top: 1.1rem;
+}
+
+.buyback-guide-card li {
+    display: grid;
+    grid-template-columns: 2rem 1fr;
+    align-items: start;
+    gap: 0.7rem;
+}
+
+.buyback-guide-icon {
+    display: grid;
+    width: 2rem;
+    height: 2rem;
+    place-items: center;
+    border-radius: 0.45rem;
+    background: #f6f1e5;
+    color: #98712d;
+    font-weight: 700;
+}
+
+.buyback-guide-card li strong,
+.buyback-guide-card li small {
+    display: block;
+}
+
+.buyback-guide-card li strong {
+    color: #3f3f46;
+    font-size: 0.75rem;
+    font-weight: 650;
+}
+
+.buyback-guide-card li small {
+    padding-top: 0.2rem;
+    color: #85858d;
+    font-size: 0.68rem;
+    line-height: 1.5;
+}
+
+.buyback-scan-notice {
+    display: grid;
+    grid-template-columns: 1.25rem 1fr;
+    gap: 0.7rem;
+    border: 1px solid #eee4cf;
+    border-radius: 0.8rem;
+    background: linear-gradient(135deg, #fbf7ed, #f7f0df);
+    padding: 1.05rem;
+    color: #98712d;
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+.buyback-scan-notice strong {
+    font-weight: 650;
+}
+
+.buyback-scan-notice p {
+    padding-top: 0.35rem;
+    line-height: 1.5;
+}
+
+.buyback-scan-notice.is-success {
+    border-color: #d8e9db;
+    background: #eff6f0;
+    color: #477956;
+}
+
+.buyback-scanned-items,
+.buyback-receipt-summary {
+    margin-top: 1.25rem;
+    padding: 1.1rem 1.25rem;
+}
+
+.buyback-scanned-items-heading {
+    align-items: center;
+}
+
+.buyback-scanned-items-heading > span {
+    border-radius: 9999px;
+    background: #f4f4f5;
+    padding: 0.3rem 0.6rem;
+    color: #52525b;
+    font-size: 0.7rem;
+}
+
+.buyback-scanned-items-list {
+    display: grid;
+    padding-top: 0.5rem;
+}
+
+.buyback-scanned-item {
+    display: grid;
+    grid-template-columns: 1.75rem minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0.75rem;
+    border-top: 1px solid #f0f0f1;
+    padding: 0.75rem 0;
+}
+
+.buyback-item-qc-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border: 1px solid #e7dfc8;
+    border-radius: 0.5rem;
+    background: #fffdf7;
+    padding: 0.45rem 0.65rem;
+    color: #80601e;
+    font-size: 0.72rem;
+    font-weight: 650;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.buyback-item-qc-link:hover {
+    border-color: #d4af37;
+    background: #f6f1e5;
+}
+
+.buyback-item-check {
+    display: grid;
+    width: 1.5rem;
+    height: 1.5rem;
+    place-items: center;
+    border-radius: 9999px;
+    background: #eef5ef;
+    color: #4b8c68;
+    font-size: 0.75rem;
+}
+
+.buyback-scanned-item strong,
+.buyback-scanned-item small {
+    display: block;
+}
+
+.buyback-scanned-item strong {
+    color: #3f3f46;
+    font-size: 0.8rem;
+}
+
+.buyback-scanned-item small {
+    padding-top: 0.2rem;
+    color: #71717a;
+    font-size: 0.7rem;
+}
+
+.buyback-item-status {
+    border-radius: 9999px;
+    background: #f4f4f5;
+    padding: 0.3rem 0.55rem;
+    color: #71717a;
+    font-size: 0.65rem;
+}
+
+.buyback-receipt-summary dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+    padding-top: 0.8rem;
+}
+
+.buyback-receipt-summary dt {
+    color: #85858d;
+    font-size: 0.68rem;
+}
+
+.buyback-receipt-summary dd {
+    padding-top: 0.15rem;
+    color: #3f3f46;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.buyback-completion-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.buyback-completion-heading h2 {
+    color: #27272a;
+    font-size: 0.95rem;
+    font-weight: 650;
+}
+
+.buyback-completion-heading p {
+    padding-top: 0.25rem;
+    color: #71717a;
+    font-size: 0.72rem;
+}
+
+.buyback-completion-badge {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 9999px;
+    background: #f4f4f5;
+    padding: 0.35rem 0.65rem;
+    color: #52525b;
+    font-size: 0.68rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.buyback-completion-badge.is-approved {
+    background: #eef5ef;
+    color: #477956;
+}
+
+.buyback-completion-table-wrap {
+    overflow-x: auto;
+    padding-top: 0.9rem;
+}
+
+.buyback-completion-table-wrap.is-scrollable {
+    max-height: 28rem;
+    overflow-y: auto;
+}
+
+.buyback-completion-table-wrap.is-scrollable thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #fff;
+}
+
+.buyback-completion-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.buyback-completion-table th {
+    border-bottom: 1px solid #e4e4e7;
+    padding: 0.65rem 0.7rem;
+    color: #71717a;
+    font-size: 0.66rem;
+    font-weight: 600;
+}
+
+.buyback-completion-table td {
+    border-bottom: 1px solid #f0f0f1;
+    padding: 0.65rem 0.7rem;
+    color: #52525b;
+    font-size: 0.7rem;
+}
+
+.buyback-completion-totals h3 {
+    margin-bottom: 0.5rem;
+    color: #3f3f46;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.buyback-completion-card {
+    display: grid;
+    gap: 1rem;
+    border: 1px solid #e4e4e7;
+    border-radius: 1rem;
+    background: #fff;
+    padding: 1.25rem;
+    box-shadow: 0 10px 30px rgb(24 24 27 / 4%);
+}
+
+.buyback-completion-layout {
+    display: grid;
+    gap: 1rem;
+}
+
+.buyback-completion-items-card h2 {
+    margin: 0;
+    color: #3f3f46;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.buyback-completion-list-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.buyback-completion-list-heading > h2 {
+    flex: 0 0 auto;
+}
+
+.buyback-completion-filters,
+.qc-table-filters {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.buyback-completion-filters {
+    width: min(100%, 34rem);
+    flex: 0 1 34rem;
+}
+
+.buyback-completion-filters .qc-search-field,
+.qc-table-filters .qc-search-field {
+    flex: 1 1 14rem;
+    min-width: 0;
+    width: auto;
+}
+
+.buyback-completion-status-filter,
+.qc-status-filter {
+    display: block;
+    flex: 0 0 9.5rem;
+    min-width: 9.5rem;
+}
+
+.buyback-completion-status-filter select,
+.qc-status-filter select {
+    width: 100%;
+    border: 1px solid #e4e4e7;
+    border-radius: 0.5rem;
+    background: #fff;
+    padding: 0.55rem 0.7rem;
+    color: #3f3f46;
+    font-size: 0.72rem;
+}
+
+.buyback-completion-status-filter select:focus,
+.qc-status-filter select:focus {
+    border-color: #b99745;
+    outline: 2px solid rgb(185 151 69 / 18%);
+}
+
+.buyback-completion-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.buyback-completion-summary dt {
+    color: #85858d;
+    font-size: 0.66rem;
+}
+
+.buyback-completion-summary dd {
+    padding-top: 0.25rem;
+    color: #3f3f46;
+    font-size: 0.75rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.buyback-completion-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.75rem;
+}
+
+.qc-page {
+    display: grid;
+    gap: 1rem;
+}
+
+.qc-page-heading,
+.qc-card-heading,
+.qc-page-actions,
+.qc-form-footer,
+.qc-weight-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.qc-page-heading p,
+.qc-card-heading p {
+    margin: 0.25rem 0 0;
+    color: #71717a;
+    font-size: 0.75rem;
+}
+
+.qc-page-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.qc-card {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+    border: 1px solid #e4e4e7;
+    border-radius: 0.9rem;
+    background: #fff;
+    padding: 1.1rem;
+    box-shadow: 0 8px 24px rgb(24 24 27 / 3%);
+}
+
+.qc-card-heading {
+    align-items: flex-start;
+}
+
+.qc-card-heading h3,
+.qc-result-card h3,
+.qc-audit-card h3 {
+    margin: 0;
+    color: #27272a;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.qc-count-badge {
+    flex: 0 0 auto;
+    border-radius: 9999px;
+    background: #f5f0e3;
+    padding: 0.35rem 0.6rem;
+    color: #8b6b24;
+    font-size: 0.65rem;
+    font-weight: 600;
+}
+
+.qc-info-notice {
+    border: 1px solid #f2dfae;
+    border-radius: 0.55rem;
+    background: #fcf8ed;
+    padding: 0.65rem 0.8rem;
+    color: #7d6425;
+    font-size: 0.7rem;
+}
+
+.qc-search-field {
+    display: block;
+    width: min(100%, 22rem);
+}
+
+.qc-search-field input {
+    width: 100%;
+    border: 1px solid #e4e4e7;
+    border-radius: 0.5rem;
+    background: #fff;
+    padding: 0.55rem 0.7rem;
+    color: #3f3f46;
+    font-size: 0.72rem;
+}
+
+.qc-search-field input:focus {
+    border-color: #b99745;
+    outline: 2px solid rgb(185 151 69 / 18%);
+}
+
+.qc-table-wrap {
+    max-height: 18rem;
+    overflow: auto;
+}
+
+.qc-items-table {
+    width: 100%;
+    border-collapse: collapse;
+    white-space: nowrap;
+}
+
+.qc-items-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-bottom: 1px solid #e4e4e7;
+    background: #fff;
+    padding: 0.65rem 0.55rem;
+    color: #71717a;
+    font-size: 0.62rem;
+    font-weight: 500;
+    text-align: left;
+}
+
+.qc-items-table td {
+    border-bottom: 1px solid #f0f0f1;
+    padding: 0.65rem 0.55rem;
+    color: #3f3f46;
+    font-size: 0.68rem;
+}
+
+.qc-items-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.qc-items-table tbody tr.is-selected {
+    background: #fcf8ed;
+}
+
+.qc-items-table tbody tr.is-selected td:first-child {
+    box-shadow: inset 3px 0 #9a7628;
+}
+
+.qc-select-button {
+    min-width: 4.4rem;
+    border: 1px solid #e4e4e7;
+    border-radius: 0.4rem;
+    background: #fff;
+    padding: 0.35rem 0.55rem;
+    color: #52525b;
+    font-size: 0.65rem;
+    font-weight: 600;
+}
+
+.qc-select-button:hover:not(:disabled) {
+    border-color: #b99745;
+    color: #80601e;
+}
+
+.qc-select-button:disabled {
+    cursor: wait;
+    opacity: 0.6;
+}
+
+.qc-modal-form {
+    display: grid;
+    gap: 1rem;
+}
+
+.qc-modal-heading h2 {
+    margin: 0;
+    color: #27272a;
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.qc-modal-heading p,
+.qc-modal-section-heading p {
+    margin: 0.25rem 0 0;
+    color: #71717a;
+    font-size: 0.7rem;
+}
+
+.qc-modal-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.75fr) minmax(15rem, 0.8fr);
+    align-items: start;
+    gap: 1rem;
+}
+
+.qc-modal-main,
+.qc-modal-sidebar {
+    display: grid;
+    align-content: start;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.qc-modal-panel {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+    border: 1px solid #e4e4e7;
+    border-radius: 0.7rem;
+    padding: 0.8rem;
+}
+
+.qc-modal-panel h3,
+.qc-modal-panel h4 {
+    margin: 0;
+    color: #3f3f46;
+    font-size: 0.76rem;
+    font-weight: 650;
+}
+
+.qc-modal-panel h4 {
+    margin-top: 0.2rem;
+    font-size: 0.67rem;
+}
+
+.qc-modal-identity {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.qc-modal-identity > div,
+.qc-modal-field {
+    display: grid;
+    align-content: start;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.qc-modal-identity > div span,
+.qc-modal-field > span {
+    color: #71717a;
+    font-size: 0.63rem;
+}
+
+.qc-modal-identity > div strong {
+    overflow-wrap: anywhere;
+    color: #3f3f46;
+    font-size: 0.7rem;
+    font-weight: 600;
+}
+
+.qc-modal-field > span strong {
+    color: #b7463f;
+}
+
+.qc-modal-field input,
+.qc-modal-field select {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid #d4d4d8;
+    border-radius: 0.4rem;
+    background: #fff;
+    padding: 0.48rem 0.55rem;
+    color: #3f3f46;
+    font-size: 0.68rem;
+}
+
+.qc-modal-select-response {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 0.7rem;
+}
+
+.qc-items-table td small,
+.qc-modal-result-list dd small {
+    display: block;
+    margin-top: 0.2rem;
+    color: #71717a;
+    font-size: 0.6rem;
+    font-weight: 400;
+    white-space: normal;
+}
+
+.qc-modal-checkbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: #52525b;
+    font-size: 0.68rem;
+}
+
+.qc-modal-checkbox input {
+    width: 1rem;
+    height: 1rem;
+    accent-color: #9a7628;
+}
+
+.qc-modal-input-with-unit {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.qc-modal-input-with-unit span {
+    color: #71717a;
+    font-size: 0.65rem;
+}
+
+.qc-modal-checklists {
+    display: grid;
+    gap: 0.7rem;
+}
+
+.qc-matrix-wrap {
+    overflow-x: auto;
+    border: 1px solid #d4d4d8;
+    border-radius: 0.55rem;
+}
+
+.qc-matrix-table {
+    width: 100%;
+    min-width: 36rem;
+    border-collapse: collapse;
+    color: #52525b;
+    font-size: 0.68rem;
+}
+
+.qc-matrix-table th,
+.qc-matrix-table td {
+    border-bottom: 1px solid #e4e4e7;
+    padding: 0.6rem;
+    text-align: center;
+    vertical-align: middle;
+}
+
+.qc-matrix-table thead th {
+    min-width: 6rem;
+    background: #f4f4f5;
+    color: #3f3f46;
+    font-weight: 650;
+}
+
+.qc-matrix-table thead th:first-child,
+.qc-matrix-table tbody th {
+    min-width: 10rem;
+    text-align: left;
+}
+
+.qc-matrix-table tbody th strong,
+.qc-matrix-table tbody th small {
+    display: block;
+}
+
+.qc-matrix-table tbody th strong {
+    color: #3f3f46;
+}
+
+.qc-matrix-table tbody th small {
+    margin-top: 0.2rem;
+    color: #71717a;
+    font-size: 0.6rem;
+    font-weight: 400;
+}
+
+.qc-matrix-choice {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: 3rem;
+    cursor: pointer;
+}
+
+.qc-matrix-choice small {
+    color: #71717a;
+    font-size: 0.6875rem;
+    white-space: nowrap;
+}
+
+.dark .qc-matrix-choice small {
+    color: #a1a1aa;
+}
+
+.qc-matrix-choice input {
+    appearance: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    border: 2px solid #a1a1aa;
+    border-radius: 50%;
+    background: #a1a1aa;
+    cursor: pointer;
+}
+
+.qc-matrix-choice input:checked {
+    border-color: #2563eb;
+    background: #dbeafe;
+    box-shadow: inset 0 0 0 3px #2563eb;
+}
+
+.qc-matrix-choice input:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 3px;
+}
+
+.qc-matrix-choice input:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.qc-matrix-empty {
+    color: #a1a1aa;
+}
+
+.qc-matrix-table .qc-matrix-detail-row th,
+.qc-matrix-table .qc-matrix-detail-row td {
+    background: #fafafa;
+    text-align: left;
+}
+
+.qc-matrix-measurement {
+    display: flex;
+    max-width: 28rem;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.qc-matrix-measurement > span:first-child {
+    color: #52525b;
+    font-weight: 600;
+}
+
+.qc-matrix-measurement > input,
+.qc-matrix-measurement .qc-modal-input-with-unit input {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid #d4d4d8;
+    border-radius: 0.4rem;
+    background: #fff;
+    padding: 0.45rem 0.55rem;
+    color: #3f3f46;
+    font-size: 0.68rem;
+}
+
+.qc-matrix-notes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 22rem));
+    gap: 0.75rem;
+}
+
+.qc-matrix-note-field {
+    display: grid;
+    width: 100%;
+    max-width: 22rem;
+    gap: 0.35rem;
+    padding: 0.25rem 0.15rem;
+}
+
+.qc-matrix-note-field > span {
+    color: #52525b;
+    font-size: 0.65rem;
+    font-weight: 600;
+}
+
+.qc-matrix-note-field > span strong {
+    color: #b7463f;
+}
+
+.qc-matrix-note-field > input {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid #d4d4d8;
+    border-radius: 0.4rem;
+    background: #fff;
+    padding: 0.45rem 0.55rem;
+    color: #3f3f46;
+    font-size: 0.68rem;
+}
+
+.dark .qc-matrix-wrap {
+    border-color: #3f3f46;
+}
+
+.dark .qc-matrix-table {
+    color: #d4d4d8;
+}
+
+.dark .qc-matrix-table th,
+.dark .qc-matrix-table td {
+    border-color: #3f3f46;
+}
+
+.dark .qc-matrix-table thead th {
+    background: #27272a;
+    color: #f4f4f5;
+}
+
+.dark .qc-matrix-table tbody th strong,
+.dark .qc-matrix-measurement > span:first-child {
+    color: #f4f4f5;
+}
+
+.dark .qc-matrix-table tbody th small,
+.dark .qc-matrix-empty {
+    color: #a1a1aa;
+}
+
+.dark .qc-matrix-table .qc-matrix-detail-row th,
+.dark .qc-matrix-table .qc-matrix-detail-row td {
+    background: #18181b;
+}
+
+.dark .qc-matrix-measurement > input,
+.dark .qc-matrix-measurement .qc-modal-input-with-unit input {
+    border-color: #52525b;
+    background: #27272a;
+    color: #f4f4f5;
+}
+
+.dark .qc-matrix-note-field > span {
+    color: #d4d4d8;
+}
+
+.dark .qc-matrix-note-field > input {
+    border-color: #52525b;
+    background: #27272a;
+    color: #f4f4f5;
+}
+
+.qc-weight-checklist {
+    display: grid;
+    gap: 0.65rem;
+    border: 1px solid #d4d4d8;
+    border-radius: 0.55rem;
+    padding: 0.65rem;
+}
+
+.qc-weight-checklist-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.qc-weight-checklist-heading strong {
+    color: #3f3f46;
+    font-size: 0.7rem;
+    font-weight: 650;
+}
+
+.qc-weight-checklist-heading > span {
+    color: #71717a;
+    font-size: 0.62rem;
+}
+
+.qc-weight-checklist-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr);
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.qc-weight-checklist-value > input {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid #d4d4d8;
+    border-radius: 0.4rem;
+    background: #fff;
+    padding: 0.48rem 0.55rem;
+    color: #3f3f46;
+    font-size: 0.7rem;
+}
+
+.qc-weight-mismatch-toggle {
+    display: flex;
+    align-items: center;
+    align-self: center;
+    position: relative;
+    top: 0.25rem;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    color: #3f3f46;
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.qc-weight-mismatch-toggle input {
+    width: 1rem;
+    height: 1rem;
+    flex: 0 0 auto;
+    appearance: none;
+    display: grid;
+    place-content: center;
+    border: 1.5px solid #a1a1aa;
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+}
+
+.qc-weight-mismatch-toggle input:checked {
+    border-color: #9a7628;
+    background: radial-gradient(circle, #9a7628 0 0.22rem, transparent 0.24rem);
+}
+
+.qc-weight-mismatch-toggle input:focus-visible {
+    outline: 2px solid #9a7628;
+    outline-offset: 2px;
+}
+
+.qc-weight-mismatch-hint {
+    align-self: center;
+    margin: 0;
+    color: #71717a;
+    font-size: 0.62rem;
+    text-align: center;
+}
+
+.qc-weight-checklist-note {
+    grid-column: 3;
+    gap: 0.3rem;
+}
+
+.qc-weight-checklist-note > input {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid #d4d4d8;
+    border-radius: 0.4rem;
+    background: #fff;
+    padding: 0.48rem 0.55rem;
+    color: #3f3f46;
+    font-size: 0.7rem;
+}
+
+.dark .qc-weight-checklist {
+    border-color: #3f3f46;
+}
+
+.dark .qc-weight-checklist-value > input,
+.dark .qc-weight-checklist-note > input {
+    border-color: #3f3f46;
+    background: transparent;
+    color: #f4f4f5;
+}
+
+.dark .qc-weight-checklist-heading strong {
+    color: #f4f4f5;
+}
+
+.dark .qc-weight-checklist-heading > span {
+    color: #a1a1aa;
+}
+
+.dark .qc-weight-mismatch-toggle {
+    color: #e4e4e7;
+}
+
+.dark .qc-weight-mismatch-toggle input {
+    border-color: #a1a1aa;
+}
+
+.dark .qc-weight-mismatch-toggle input:checked {
+    border-color: #f4f4f5;
+    background: radial-gradient(circle, #f4f4f5 0 0.22rem, transparent 0.24rem);
+}
+
+.dark .qc-weight-mismatch-toggle input:focus-visible {
+    outline-color: #f4f4f5;
+}
+
+.dark .qc-weight-mismatch-hint {
+    color: #a1a1aa;
+}
+
+.qc-weight-checklist-value .qc-modal-error,
+.qc-weight-checklist-note .qc-modal-error {
+    grid-column: 1 / -1;
+}
+
+.qc-modal-checklist-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+}
+
+.qc-modal-result-banner {
+    border-radius: 0.5rem;
+    padding: 0.7rem;
+    font-size: 0.67rem;
+}
+
+.qc-modal-result-banner strong {
+    font-size: 0.76rem;
+}
+
+.qc-modal-result-banner p {
+    margin: 0.2rem 0 0;
+    font-size: 0.63rem;
+}
+
+.qc-modal-result-banner.is-passed {
+    background: #e9f5ed;
+    color: #378153;
+}
+
+.qc-modal-result-banner.is-failed {
+    background: #fcebea;
+    color: #b7463f;
+}
+
+.qc-modal-result-banner.is-pending {
+    background: #f5f0e3;
+    color: #80601e;
+}
+
+.qc-modal-result-banner.is-ready {
+    background: #eff6ff;
+    color: #1d4ed8;
+}
+
+.qc-modal-result-list {
+    display: grid;
+    gap: 0.45rem;
+    margin: 0;
+}
+
+.qc-modal-result-list > div {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.qc-modal-result-list dt {
+    color: #71717a;
+    font-size: 0.63rem;
+}
+
+.qc-modal-result-list dd {
+    margin: 0;
+    color: #3f3f46;
+    font-size: 0.63rem;
+    font-weight: 600;
+    text-align: right;
+}
+
+.qc-modal-error {
+    color: #b91c1c;
+    font-size: 0.62rem;
+}
+
+.qc-modal-footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0.6rem;
+    border-top: 1px solid #e4e4e7;
+    padding-top: 0.8rem;
+}
+
+.qc-modal-total-weight {
+    display: grid;
+    gap: 0.15rem;
+    color: #71717a;
+    font-size: 0.7rem;
+}
+
+.qc-modal-total-weight strong {
+    color: #27272a;
+    font-size: 0.85rem;
+}
+
+.qc-empty-state {
+    padding: 1.5rem !important;
+    color: #71717a !important;
+    text-align: center;
+}
+
+.qc-status {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    border-radius: 9999px;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.62rem;
+    font-weight: 600;
+}
+
+.qc-status.is-passed {
+    background: #e9f5ed;
+    color: #378153;
+}
+
+.qc-status.is-failed {
+    background: #fcebea;
+    color: #b7463f;
+}
+
+.qc-status.is-pending {
+    background: #f0f0f2;
+    color: #6b6b73;
+}
+
+.qc-status.is-ready {
+    background: #f5f0e3;
+    color: #80601e;
+}
+
+.qc-gold-details {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.qc-gold-details dt,
+.qc-result-counts dt,
+.qc-audit-card dt {
+    color: #85858d;
+    font-size: 0.62rem;
+}
+
+.qc-gold-details dd,
+.qc-result-counts dd,
+.qc-audit-card dd {
+    margin: 0.25rem 0 0;
+    color: #3f3f46;
+    font-size: 0.7rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.qc-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(17rem, 0.75fr);
+    align-items: start;
+    gap: 1rem;
+}
+
+.qc-inspection-card {
+    min-height: 16rem;
+}
+
+.qc-checklist-form {
+    display: grid;
+    gap: 0.9rem;
+}
+
+.qc-check-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    border-bottom: 1px solid #f0f0f1;
+    padding: 0.65rem 0;
+    cursor: pointer;
+}
+
+.qc-check-row input {
+    width: 1rem;
+    height: 1rem;
+    accent-color: #9a7628;
+}
+
+.qc-check-copy,
+.qc-weight-heading label {
+    display: grid;
+    gap: 0.2rem;
+}
+
+.qc-check-copy strong,
+.qc-weight-heading strong {
+    color: #3f3f46;
+    font-size: 0.7rem;
+    font-weight: 600;
+}
+
+.qc-check-copy small,
+.qc-weight-heading small {
+    color: #85858d;
+    font-size: 0.62rem;
+}
+
+.qc-check-state {
+    color: #85858d;
+    font-size: 0.62rem;
+}
+
+.qc-check-state.is-done {
+    color: #378153;
+    font-weight: 600;
+}
+
+.qc-check-state.is-failed {
+    color: #b42318;
+    font-weight: 600;
+}
+
+.qc-weight-row {
+    display: grid;
+    gap: 0.55rem;
+    border-bottom: 1px solid #f0f0f1;
+    padding: 0.65rem 0;
+}
+
+.qc-weight-input-wrap {
+    display: flex;
+    width: min(100%, 17rem);
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.qc-weight-input-wrap input {
+    width: 100%;
+    border: 1px solid #d4d4d8;
+    border-radius: 0.45rem;
+    background: #fff;
+    padding: 0.55rem 0.65rem;
+    color: #27272a;
+    font-size: 0.75rem;
+}
+
+.qc-weight-input-wrap span,
+.qc-weight-reference {
+    color: #71717a;
+    font-size: 0.65rem;
+}
+
+.qc-weight-reference {
+    margin: 0;
+}
+
+.qc-error {
+    margin: 0;
+    color: #b91c1c;
+    font-size: 0.65rem;
+}
+
+.qc-form-footer {
+    flex-wrap: wrap;
+    border-top: 1px solid #f0f0f1;
+    padding-top: 0.85rem;
+}
+
+.qc-form-footer > span {
+    color: #71717a;
+    font-size: 0.65rem;
+}
+
+.qc-sidebar {
+    display: grid;
+    gap: 1rem;
+}
+
+.qc-result-banner {
+    display: grid;
+    gap: 0.25rem;
+    border-radius: 0.55rem;
+    padding: 0.75rem;
+}
+
+.qc-result-banner strong {
+    font-size: 0.75rem;
+}
+
+.qc-result-banner p {
+    margin: 0;
+    font-size: 0.62rem;
+    line-height: 1.5;
+}
+
+.qc-result-banner.is-passed {
+    background: #e9f5ed;
+    color: #378153;
+}
+
+.qc-result-banner.is-failed {
+    background: #fcebea;
+    color: #a43e37;
+}
+
+.qc-result-banner.is-ready {
+    background: #f5f0e3;
+    color: #80601e;
+}
+
+.qc-result-banner.is-pending {
+    background: #f4f4f5;
+    color: #52525b;
+}
+
+.qc-result-counts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.qc-result-counts dd {
+    font-size: 0.65rem;
+}
+
+.qc-result-hint {
+    margin: 0;
+    color: #71717a;
+    font-size: 0.62rem;
+}
+
+.qc-audit-card dl {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.qc-audit-card dd small {
+    display: block;
+    margin-top: 0.2rem;
+    color: #85858d;
+    font-size: 0.6rem;
+    font-weight: 400;
+}
+
+.qc-bottom-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.dark .qc-card {
+    border-color: #3f3f46;
+    background: #18181b;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 14%);
+}
+
+.dark .qc-card-heading h3,
+.dark .qc-result-card h3,
+.dark .qc-audit-card h3,
+.dark .qc-items-table td,
+.dark .qc-gold-details dd,
+.dark .qc-result-counts dd,
+.dark .qc-audit-card dd,
+.dark .qc-check-copy strong,
+.dark .qc-weight-heading strong {
+    color: #f4f4f5;
+}
+
+.dark .qc-page-heading p,
+.dark .qc-card-heading p,
+.dark .qc-items-table th,
+.dark .qc-gold-details dt,
+.dark .qc-result-counts dt,
+.dark .qc-audit-card dt,
+.dark .qc-check-copy small,
+.dark .qc-weight-heading small {
+    color: #a1a1aa;
+}
+
+.dark .qc-items-table th,
+.dark .qc-items-table td,
+.dark .qc-check-row,
+.dark .qc-weight-row,
+.dark .qc-form-footer {
+    border-color: #3f3f46;
+}
+
+.dark .qc-items-table th {
+    background: #18181b;
+}
+
+.dark .qc-items-table tbody tr.is-selected {
+    background: #30291c;
+}
+
+.dark .qc-select-button,
+.dark .qc-weight-input-wrap input {
+    border-color: #52525b;
+    background: #27272a;
+    color: #f4f4f5;
+}
+
+.dark .qc-modal-heading h2,
+.dark .qc-modal-panel h3,
+.dark .qc-modal-panel h4,
+.dark .qc-modal-identity > div strong,
+.dark .qc-modal-result-list dd {
+    color: #f4f4f5;
+}
+
+.dark .qc-modal-heading p,
+.dark .qc-modal-section-heading p,
+.dark .qc-modal-identity > div span,
+.dark .qc-modal-field > span,
+.dark .qc-modal-result-list dt,
+.dark .qc-modal-input-with-unit span,
+.dark .qc-modal-checkbox {
+    color: #a1a1aa;
+}
+
+.dark .qc-modal-panel,
+.dark .qc-modal-footer {
+    border-color: #3f3f46;
+}
+
+.dark .qc-modal-total-weight {
+    color: #a1a1aa;
+}
+
+.dark .qc-modal-total-weight strong {
+    color: #f4f4f5;
+}
+
+.dark .qc-modal-field input,
+.dark .qc-modal-field select {
+    border-color: #52525b;
+    background: #27272a;
+    color: #f4f4f5;
+}
+
+.dark .qc-modal-result-banner.is-ready {
+    background: #172554;
+    color: #bfdbfe;
+}
+
+.dark .qc-status.is-pending,
+.dark .qc-result-banner.is-pending {
+    background: #27272a;
+    color: #d4d4d8;
+}
+
+.dark .qc-status.is-ready {
+    background: #57420d;
+    color: #ffdc62;
+}
+
+.dark .qc-info-notice {
+    border-color: #8a690e;
+    background: #3c300d;
+    color: #ffdc62;
+}
+
+.dark .qc-search-field input {
+    border-color: #52525b;
+    background: #27272a;
+    color: #f4f4f5;
+}
+
+.dark .buyback-completion-status-filter select,
+.dark .qc-status-filter select {
+    border-color: #52525b;
+    background: #27272a;
+    color: #f4f4f5;
+}
+
+@media (max-width: 900px) {
+    .qc-workspace {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .qc-sidebar {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .qc-modal-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 640px) {
+    .qc-page-heading,
+    .qc-card-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .qc-page-actions {
+        width: 100%;
+        justify-content: flex-start;
+    }
+
+    .qc-card {
+        padding: 0.85rem;
+    }
+
+    .qc-gold-details {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .qc-sidebar {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .qc-count-badge {
+        white-space: normal;
+    }
+}
+
+.dark .fi-topbar {
+    background-color: transparent;
+}
+
+.dark .fi-topbar > nav {
+    background-color: transparent;
+}
+
+.dark .receipt-progress {
+    border-color: #3f3f46;
+    background: #18181b;
+}
+
+.dark .receipt-progress-number {
+    background: #27272a;
+}
+
+.dark .buyback-scanner-card,
+.dark .buyback-guide-card,
+.dark .buyback-scanned-items,
+.dark .buyback-receipt-summary,
+.dark .buyback-completion-card {
+    border-color: #3f3f46;
+    background: #18181b;
+}
+
+.dark .buyback-scanner-heading h2,
+.dark .buyback-guide-card h2,
+.dark .buyback-scanned-items h2,
+.dark .buyback-receipt-summary h2,
+.dark .buyback-guide-card li strong,
+.dark .buyback-scanned-item strong,
+.dark .buyback-receipt-summary dd {
+    color: #f4f4f5;
+}
+
+.dark .buyback-scan-area,
+.dark .buyback-manual-controls input {
+    border-color: #52525b;
+    background: #27272a;
+}
+
+.dark .buyback-scanner-card,
+.dark .buyback-guide-card,
+.dark .buyback-scanned-items,
+.dark .buyback-receipt-summary {
+    box-shadow: 0 10px 30px rgb(0 0 0 / 14%);
+}
+
+.dark .buyback-scan-area:not(.is-active) {
+    background:
+        radial-gradient(ellipse at 50% 40%, rgb(63 63 70 / 45%), transparent 68%),
+        linear-gradient(145deg, #27272a, #202023);
+}
+
+.dark .buyback-qr-placeholder svg,
+.dark .buyback-camera-button {
+    border-color: #52525b;
+    background: #18181b;
+    color: #ead28a;
+}
+
+.dark .buyback-camera-button:hover:not(:disabled) {
+    background: #27272a;
+}
+
+.dark .buyback-manual-controls input {
+    color: #f4f4f5;
+}
+
+.dark .buyback-manual-entry,
+.dark .buyback-scanned-item {
+    border-color: #3f3f46;
+}
+
+.dark .buyback-scanner-heading p,
+.dark .buyback-scanner-hint,
+.dark .buyback-scan-status,
+.dark .buyback-guide-card li small,
+.dark .buyback-scanned-item small,
+.dark .buyback-receipt-summary dt,
+.dark .buyback-completion-heading p,
+.dark .buyback-completion-table th,
+.dark .buyback-completion-summary dt {
+    color: #a1a1aa;
+}
+
+.dark .buyback-completion-heading h2 {
+    color: #f4f4f5;
+}
+
+.dark .buyback-completion-items-card h2 {
+    color: #f4f4f5;
+}
+
+.dark .buyback-completion-table th,
+.dark .buyback-completion-table td {
+    border-color: #3f3f46;
+}
+
+.dark .buyback-completion-table td {
+    color: #d4d4d8;
+}
+
+.dark .buyback-completion-table-wrap.is-scrollable thead th {
+    background: #18181b;
+}
+
+.dark .buyback-completion-totals h3 {
+    color: #f4f4f5;
+}
+
+.dark .buyback-completion-summary dd {
+    color: #d4d4d8;
+}
+
+.dark .buyback-scanner-ready {
+    background: #3f3520;
+    color: #e8c75c;
+}
+
+.dark .buyback-scanner-ready.is-active {
+    background: #183323;
+    color: #91d2a0;
+}
+
+.dark .buyback-item-qc-link {
+    border-color: #51472f;
+    background: #30291c;
+    color: #ead28a;
+}
+
+.dark .buyback-item-qc-link:hover {
+    border-color: #8d742f;
+    background: #3a311f;
+}
+
+.dark .buyback-scan-mode-button {
+    border-color: #3f3f46;
+    background: #18181b;
+    color: #d4d4d8;
+}
+
+.dark .buyback-scan-mode-button:hover,
+.dark .buyback-scan-mode-button.is-active {
+    border-color: #8d742f;
+    background: #30291c;
+    color: #ead28a;
+}
+
+.dark .buyback-hardware-scanner {
+    color: #ead28a;
+}
+
+.dark .buyback-hardware-scanner h3 {
+    color: #f4f4f5;
+}
+
+.dark .buyback-hardware-scanner p,
+.dark .buyback-hardware-scanner small {
+    color: #a1a1aa;
+}
+
+.dark .buyback-hardware-scanner input {
+    border-color: #8d742f;
+    background: #18181b;
+    color: #f4f4f5;
+}
+
+.dark .buyback-scan-notice {
+    border-color: #51452b;
+    background: #30291c;
+    color: #e8c75c;
+}
+
+.dark .buyback-scan-notice.is-success {
+    border-color: #2e5038;
+    background: #1c3022;
+    color: #91d2a0;
+}
+
+.dark .receipt-progress-step:not(:last-child)::after {
+    background: #3f3f46;
+}
+
+@media (max-width: 900px) {
+    .buyback-verification-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .qc-modal-identity,
+    .qc-modal-checklist-row,
+    .qc-modal-select-response {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .qc-weight-checklist-fields {
+        grid-template-columns: minmax(0, 1fr);
+        align-items: start;
+    }
+
+    .qc-weight-checklist-note {
+        grid-column: 1;
+    }
+
+    .qc-weight-mismatch-toggle,
+    .qc-weight-mismatch-hint {
+        justify-self: start;
+    }
+
+    .qc-weight-mismatch-toggle {
+        top: 0;
+    }
+
+    .qc-modal-footer {
+        flex-direction: column;
+    }
+}
+
+@media (max-width: 640px) {
+    .receipt-progress {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.85rem;
+        padding: 0.9rem;
+    }
+
+    .receipt-progress-step:nth-child(2)::after {
+        display: none;
+    }
+
+    .buyback-verification-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .buyback-scanner-card {
+        padding: 1rem;
+    }
+
+    .buyback-scanner-heading {
+        flex-direction: column;
+    }
+
+    .buyback-scan-area,
+    .buyback-camera-reader {
+        min-height: 16rem;
+    }
+
+    .buyback-receipt-summary dl {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.7rem;
+    }
+
+    .buyback-manual-controls {
+        flex-direction: column;
+    }
+
+    .buyback-completion-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .buyback-completion-summary {
+        grid-template-columns: 1fr;
+    }
+
+    .buyback-completion-list-heading {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .buyback-completion-filters {
+        width: 100%;
+        flex-basis: auto;
+    }
+}
+
+.fi-section,
+.fi-ta-ctn,
+.fi-wi-stats-overview-stat {
+    border-radius: 0.875rem;
+}
+
+.swal2-popup.buyback-swal-popup {
+    border: 1px solid #e7dfc8;
+    border-radius: 1rem;
+    background: #fffdf7;
+    box-shadow: 0 24px 70px rgb(33 31 26 / 24%);
+    padding: 2rem 2rem 1.75rem;
+}
+
+.swal2-popup.buyback-swal-popup .swal2-icon {
+    margin-top: 0;
+}
+
+.swal2-popup.buyback-swal-popup .swal2-close {
+    right: auto;
+    left: 0;
+}
+
+.swal2-popup.buyback-swal-popup .swal2-title {
+    color: #29261f;
+    font-size: 1.5rem;
+    font-weight: 650;
+}
+
+.swal2-popup.buyback-swal-popup .swal2-html-container {
+    color: #6b6659;
+    line-height: 1.55;
+}
+
+.swal2-popup.buyback-swal-popup .swal2-confirm.buyback-swal-confirm {
+    border: 1px solid #c19a27;
+    border-radius: 0.6rem;
+    background: #d4af37;
+    box-shadow: 0 2px 0 #b28d20;
+    color: #211f1a;
+    font-weight: 650;
+    transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.swal2-popup.buyback-swal-popup .swal2-confirm.buyback-swal-confirm:hover {
+    background: #e0be53;
+    transform: translateY(-1px);
+}
+
+.swal2-popup.buyback-swal-popup .swal2-cancel.buyback-swal-cancel {
+    border: 1px solid #d4d4d8;
+    border-radius: 0.6rem;
+    background: #f4f4f5;
+    color: #3f3f46;
+    font-weight: 600;
+}
+
+.swal2-popup.buyback-swal-popup .swal2-deny.buyback-swal-deny {
+    border: 1px solid #b91c1c;
+    border-radius: 0.6rem;
+    background: #dc2626;
+    color: #fff;
+    font-weight: 650;
+}
+
+.swal2-popup.buyback-swal-popup .swal2-deny.buyback-swal-deny:hover {
+    background: #b91c1c;
+}
+
+.swal2-popup.buyback-swal-popup-dark {
+    border-color: #51472f;
+    background: #211f1a;
+    box-shadow: 0 24px 70px rgb(0 0 0 / 50%);
+}
+
+.swal2-popup.buyback-swal-popup-dark .swal2-cancel.buyback-swal-cancel {
+    border-color: #6b6046;
+    background: #3f3b31;
+    color: #f4efe2;
+}
+
+.swal2-popup.buyback-swal-popup-dark .swal2-title {
+    color: #f4efe2;
+}
+
+.swal2-popup.buyback-swal-popup-dark .swal2-html-container {
+    color: #c3b99f;
+}
+
+.swal2-popup.buyback-swal-popup-dark .swal2-icon.swal2-success {
+    border-color: #d4af37;
+    color: #d4af37;
+}
+
+.swal2-popup.buyback-swal-popup-dark .swal2-icon.swal2-success [class^="swal2-success-line"] {
+    background-color: #d4af37;
+}
+
+.swal2-popup.buyback-swal-popup-dark .swal2-icon.swal2-success .swal2-success-ring {
+    border-color: rgb(212 175 55 / 28%);
+}
+
+.buyback-transaction-detail {
+    display: grid;
+    gap: 1.25rem;
+    color: #18181b;
+}
+
+.buyback-transaction-detail-header,
+.buyback-transaction-summary,
+.buyback-transaction-items {
+    border: 1px solid #e4e4e7;
+    border-radius: 0.875rem;
+    background: #fff;
+    box-shadow: 0 2px 8px rgb(24 24 27 / 4%);
+}
+
+.buyback-transaction-detail-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.25rem 1.5rem;
+}
+
+.buyback-transaction-detail-header p,
+.buyback-transaction-items-heading p {
+    margin: 0 0 0.35rem;
+    color: #71717a;
+    font-size: 0.875rem;
+}
+
+.buyback-transaction-detail-header strong {
+    color: #18181b;
+    font-size: 1.125rem;
+    font-weight: 650;
+}
+
+.buyback-transaction-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem 1.5rem;
+    padding: 1.25rem 1.5rem;
+}
+
+.buyback-transaction-summary > div {
+    display: grid;
+    align-content: start;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.buyback-transaction-summary > div > span {
+    color: #71717a;
+    font-size: 0.75rem;
+}
+
+.buyback-transaction-summary > div > strong {
+    color: #27272a;
+    font-size: 0.9rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.buyback-transaction-items {
+    overflow: hidden;
+}
+
+.buyback-transaction-items-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.25rem 1.5rem;
+}
+
+.buyback-transaction-items-heading h2 {
+    margin: 0 0 0.35rem;
+    color: #18181b;
+    font-size: 1.1rem;
+    font-weight: 650;
+}
+
+.buyback-transaction-items-heading > span {
+    flex: none;
+    border-radius: 9999px;
+    background: #f4f4f5;
+    padding: 0.35rem 0.75rem;
+    color: #52525b;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.buyback-transaction-table-wrap {
+    overflow-x: auto;
+    border-top: 1px solid #e4e4e7;
+}
+
+.buyback-transaction-table {
+    width: 100%;
+    min-width: 74rem;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+.buyback-transaction-table th,
+.buyback-transaction-table td {
+    border-bottom: 1px solid #e4e4e7;
+    padding: 0.9rem 1rem;
+    vertical-align: top;
+}
+
+.buyback-transaction-table th {
+    background: #fafafa;
+    color: #71717a;
+    font-size: 0.7rem;
+    font-weight: 650;
+    letter-spacing: 0.035em;
+    text-transform: uppercase;
+}
+
+.buyback-transaction-table td {
+    color: #3f3f46;
+    font-size: 0.85rem;
+}
+
+.buyback-transaction-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.buyback-detail-primary {
+    display: flex;
+    gap: 0.75rem;
+    min-width: 11rem;
+}
+
+.buyback-detail-primary > span {
+    display: grid;
+    width: 2rem;
+    height: 2rem;
+    flex: none;
+    place-items: center;
+    border-radius: 0.5rem;
+    background: #f5f0e3;
+    color: #80601e;
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+
+.buyback-detail-primary > div,
+.buyback-detail-stacked,
+.buyback-detail-inspection {
+    display: grid;
+    align-content: start;
+    gap: 0.3rem;
+}
+
+.buyback-detail-primary strong,
+.buyback-detail-stacked > span {
+    color: #27272a;
+    font-weight: 600;
+}
+
+.buyback-detail-primary small,
+.buyback-detail-stacked small,
+.buyback-detail-inspection small {
+    color: #71717a;
+    font-size: 0.75rem;
+}
+
+.buyback-detail-badge {
+    display: inline-flex;
+    width: fit-content;
+    border-radius: 9999px;
+    background: #f4f4f5;
+    padding: 0.3rem 0.65rem;
+    color: #52525b;
+    font-size: 0.72rem;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.buyback-detail-badge.is-complete {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.buyback-detail-badge.is-rejected,
+.buyback-detail-inspection small.is-rejected {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.buyback-detail-inspection small.is-rejected {
+    border-radius: 0.4rem;
+    padding: 0.4rem 0.55rem;
+}
+
+.buyback-detail-checks {
+    display: grid;
+    gap: 0.25rem;
+    margin-top: 0.25rem;
+    color: #52525b;
+    font-size: 0.75rem;
+}
+
+.buyback-weight-details {
+    margin-top: 0.5rem;
+}
+
+.buyback-weight-details summary {
+    width: fit-content;
+    cursor: pointer;
+    color: #80601e;
+    font-size: 0.75rem;
+    font-weight: 650;
+}
+
+.buyback-weight-details > div {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 12rem;
+    margin-top: 0.5rem;
+    border: 1px solid #e4e4e7;
+    border-radius: 0.5rem;
+    background: #fafafa;
+    padding: 0.65rem;
+}
+
+.buyback-weight-details > div > span {
+    display: grid;
+    gap: 0.15rem;
+    color: #3f3f46;
+    font-size: 0.75rem;
+}
+
+.buyback-weight-details > div > span small {
+    color: #71717a;
+}
+
+.buyback-weight-details > div > strong {
+    border-top: 1px solid #e4e4e7;
+    padding-top: 0.4rem;
+    color: #27272a;
+    font-size: 0.75rem;
+}
+
+.buyback-transaction-empty {
+    border-top: 1px solid #e4e4e7;
+    padding: 2rem 1.5rem;
+    color: #71717a;
+    text-align: center;
+}
+
+.dark .buyback-transaction-detail {
+    color: #f4f4f5;
+}
+
+.dark .buyback-transaction-detail-header,
+.dark .buyback-transaction-summary,
+.dark .buyback-transaction-items {
+    border-color: #3f3f46;
+    background: #18181b;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 14%);
+}
+
+.dark .buyback-transaction-detail-header strong,
+.dark .buyback-transaction-items-heading h2,
+.dark .buyback-transaction-summary > div > strong,
+.dark .buyback-detail-primary strong,
+.dark .buyback-detail-stacked > span {
+    color: #f4f4f5;
+}
+
+.dark .buyback-transaction-detail-header p,
+.dark .buyback-transaction-items-heading p,
+.dark .buyback-transaction-summary > div > span,
+.dark .buyback-transaction-table th,
+.dark .buyback-detail-primary small,
+.dark .buyback-detail-stacked small,
+.dark .buyback-detail-inspection small,
+.dark .buyback-transaction-empty {
+    color: #a1a1aa;
+}
+
+.dark .buyback-transaction-items-heading > span,
+.dark .buyback-transaction-table th,
+.dark .buyback-detail-badge {
+    background: #27272a;
+    color: #d4d4d8;
+}
+
+.dark .buyback-transaction-table-wrap,
+.dark .buyback-transaction-table th,
+.dark .buyback-transaction-table td,
+.dark .buyback-transaction-empty {
+    border-color: #3f3f46;
+}
+
+.dark .buyback-transaction-table td {
+    color: #d4d4d8;
+}
+
+.dark .buyback-detail-primary > span {
+    background: #30291c;
+    color: #e7c66b;
+}
+
+.dark .buyback-detail-checks {
+    color: #d4d4d8;
+}
+
+.dark .buyback-weight-details summary {
+    color: #e7c66b;
+}
+
+.dark .buyback-weight-details > div {
+    border-color: #3f3f46;
+    background: #27272a;
+}
+
+.dark .buyback-weight-details > div > span,
+.dark .buyback-weight-details > div > strong {
+    color: #f4f4f5;
+}
+
+.dark .buyback-weight-details > div > span small {
+    color: #a1a1aa;
+}
+
+.dark .buyback-weight-details > div > strong {
+    border-color: #3f3f46;
+}
+
+.dark .buyback-detail-badge.is-complete {
+    background: #14532d;
+    color: #bbf7d0;
+}
+
+.dark .buyback-detail-badge.is-rejected,
+.dark .buyback-detail-inspection small.is-rejected {
+    background: #7f1d1d;
+    color: #fecaca;
+}
+
+@media (max-width: 900px) {
+    .buyback-transaction-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .buyback-transaction-detail-header,
+    .buyback-transaction-items-heading {
+        align-items: flex-start;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .buyback-transaction-detail-header {
+        padding: 1rem;
+    }
+
+    .buyback-transaction-summary {
+        gap: 1rem;
+        padding: 1rem;
+    }
+}
+
+.buyback-printer-bar {
+    display: grid;
+    grid-template-columns: minmax(15rem, 1fr) auto;
+    align-items: end;
+    gap: 1rem;
+    border: 1px solid #e4e4e7;
+    border-radius: 0.875rem;
+    background: #fff;
+    padding: 1rem 1.25rem;
+    color: #18181b;
+}
+
+.buyback-printer-select {
+    display: grid;
+    gap: 0.4rem;
+    max-width: 32rem;
+}
+
+.buyback-printer-select label,
+.buyback-printer-form label {
+    color: #3f3f46;
+    font-size: 0.8rem;
+    font-weight: 650;
+}
+
+.buyback-printer-select select,
+.buyback-printer-form input:not([type="checkbox"]),
+.buyback-printer-form select {
+    width: 100%;
+    min-height: 2.5rem;
+    border: 1px solid #d4d4d8;
+    border-radius: 0.5rem;
+    background: #fff;
+    padding: 0.5rem 0.7rem;
+    color: #18181b;
+}
+
+.buyback-printer-select small,
+.buyback-printer-help {
+    color: #71717a;
+    font-size: 0.75rem;
+}
+
+.buyback-printer-actions,
+.buyback-printer-form-actions,
+.buyback-printer-list-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.buyback-detail-button {
+    display: inline-flex;
+    min-height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #d4d4d8;
+    border-radius: 0.5rem;
+    background: #fff;
+    padding: 0.55rem 0.85rem;
+    color: #3f3f46;
+    font-size: 0.82rem;
+    font-weight: 650;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.buyback-detail-button.is-primary {
+    border-color: #c99700;
+    background: #c99700;
+    color: #18181b;
+}
+
+.buyback-detail-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.buyback-printer-feedback {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: #166534;
+    font-size: 0.82rem;
+}
+
+.buyback-printer-feedback.is-error {
+    color: #b91c1c;
+}
+
+.buyback-printer-modal[x-cloak] {
+    display: none !important;
+}
+
+.buyback-printer-modal {
+    position: fixed;
+    z-index: 100;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+}
+
+.buyback-printer-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgb(0 0 0 / 60%);
+}
+
+.buyback-printer-modal-panel {
+    position: relative;
+    width: min(58rem, 100%);
+    max-height: min(90vh, 54rem);
+    overflow: auto;
+    border: 1px solid #e4e4e7;
+    border-radius: 1rem;
+    background: #fff;
+    color: #18181b;
+    box-shadow: 0 24px 70px rgb(0 0 0 / 24%);
+}
+
+.buyback-printer-modal-heading,
+.buyback-printer-list-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.buyback-printer-modal-heading {
+    border-bottom: 1px solid #e4e4e7;
+    padding: 1.25rem 1.5rem;
+}
+
+.buyback-printer-modal-heading h2,
+.buyback-printer-list-heading h3,
+.buyback-printer-form h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.buyback-printer-modal-heading p {
+    margin: 0.35rem 0 0;
+    color: #71717a;
+    font-size: 0.8rem;
+}
+
+.buyback-printer-close {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 1.6rem;
+    cursor: pointer;
+}
+
+.buyback-printer-modal-content {
+    display: grid;
+    grid-template-columns: minmax(14rem, 0.85fr) minmax(20rem, 1.15fr);
+    gap: 1.5rem;
+    padding: 1.5rem;
+}
+
+.buyback-printer-saved-list,
+.buyback-printer-form {
+    display: grid;
+    align-content: start;
+    gap: 0.9rem;
+}
+
+.buyback-printer-list-heading {
+    align-items: center;
+}
+
+.buyback-printer-list-item {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    border: 1px solid #e4e4e7;
+    border-radius: 0.6rem;
+    background: #fff;
+    padding: 0.75rem;
+    color: #3f3f46;
+    text-align: left;
+    cursor: pointer;
+}
+
+.buyback-printer-list-item > span:first-child {
+    display: grid;
+    gap: 0.3rem;
+}
+
+.buyback-printer-list-item small,
+.buyback-printer-empty {
+    color: #71717a;
+    font-size: 0.75rem;
+}
+
+.buyback-printer-form label {
+    display: grid;
+    gap: 0.4rem;
+}
+
+.buyback-printer-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.8rem;
+}
+
+.buyback-printer-checkbox {
+    display: flex !important;
+    align-items: center;
+    gap: 0.55rem !important;
+}
+
+.buyback-printer-checkbox input {
+    accent-color: #c99700;
+}
+
+.buyback-printer-help {
+    margin: 0;
+    line-height: 1.5;
+}
+
+.dark .buyback-printer-bar,
+.dark .buyback-printer-modal-panel {
+    border-color: #3f3f46;
+    background: #18181b;
+    color: #f4f4f5;
+}
+
+.dark .buyback-printer-select label,
+.dark .buyback-printer-form label {
+    color: #d4d4d8;
+}
+
+.dark .buyback-printer-select select,
+.dark .buyback-printer-form input:not([type="checkbox"]),
+.dark .buyback-printer-form select,
+.dark .buyback-printer-list-item,
+.dark .buyback-detail-button:not(.is-primary) {
+    border-color: #52525b;
+    background: #27272a;
+    color: #f4f4f5;
+}
+
+.dark .buyback-printer-modal-heading,
+.dark .buyback-printer-list-item {
+    border-color: #3f3f46;
+}
+
+.dark .buyback-printer-modal-heading p,
+.dark .buyback-printer-select small,
+.dark .buyback-printer-help,
+.dark .buyback-printer-list-item small,
+.dark .buyback-printer-empty {
+    color: #a1a1aa;
+}
+
+@media (max-width: 760px) {
+    .buyback-printer-bar,
+    .buyback-printer-modal-content {
+        grid-template-columns: 1fr;
+    }
+
+    .buyback-printer-select {
+        max-width: none;
+    }
+}
+
+@media (max-width: 520px) {
+    .buyback-printer-modal-content,
+    .buyback-printer-modal-heading {
+        padding: 1rem;
+    }
+
+    .buyback-printer-form-grid {
+        grid-template-columns: 1fr;
+    }
+}

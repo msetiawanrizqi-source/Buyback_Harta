@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        @page {
+            size: A4 portrait;
+            margin: 14mm;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background: #f4f4f5;
+            color: #18181b;
+            font-family: Arial, sans-serif;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .document {
+            width: 100%;
+            max-width: 210mm;
+            margin: 24px auto;
+            padding: 14mm;
+            background: #fff;
+            box-shadow: 0 8px 28px rgb(24 24 27 / 8%);
+        }
+
+        .document-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 24px;
+            padding-bottom: 16px;
+            border-bottom: 2px solid #c99700;
+        }
+
+        .document-header h1 {
+            margin: 0;
+            font-size: 24px;
+            line-height: 1.25;
+        }
+
+        .document-header p {
+            margin: 4px 0 0;
+            color: #52525b;
+        }
+
+        .document-label {
+            color: #71717a;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+        }
+
+        .document-header > strong {
+            border-radius: 5px;
+            background: #fff8df;
+            padding: 6px 10px;
+            color: #5c4600;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+
+        .document-meta {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px 14px;
+            margin: 18px 0 24px;
+        }
+
+        .document-meta div {
+            display: grid;
+            gap: 3px;
+            border-left: 2px solid #e4c34d;
+            border-radius: 0 4px 4px 0;
+            background: #fafafa;
+            padding: 7px 10px;
+        }
+
+        .document-meta span {
+            color: #71717a;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.03em;
+        }
+
+        .document-section-title {
+            margin: 0 0 9px;
+            font-size: 15px;
+            line-height: 1.3;
+        }
+
+        .document-item-results {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 12px;
+            margin: 20px 0;
+        }
+
+        .document-item-results > div {
+            min-width: 0;
+            overflow: hidden;
+            border: 1px solid #e4e4e7;
+            border-radius: 6px;
+            background: #fff;
+        }
+
+        .document-item-result-table {
+            width: 100%;
+            table-layout: fixed;
+        }
+
+        .document-item-results .document-section-title {
+            margin: 0;
+            border-bottom: 1px solid #e4e4e7;
+            background: #fafafa;
+            padding: 9px 10px;
+            font-size: 14px;
+        }
+
+        .document-item-result-table th:first-child,
+        .document-item-result-table td:first-child {
+            width: 8%;
+        }
+
+        .document-item-result-table th:nth-child(2),
+        .document-item-result-table td:nth-child(2) {
+            width: 12%;
+        }
+
+        .document-item-result-table th:nth-child(3),
+        .document-item-result-table td:nth-child(3) {
+            width: 35%;
+        }
+
+        .document-item-result-table th:nth-child(4),
+        .document-item-result-table td:nth-child(4) {
+            width: 12%;
+        }
+
+        .document-item-result-table th:nth-child(5),
+        .document-item-result-table td:nth-child(5) {
+            width: 15%;
+        }
+
+        .document-item-result-table th:nth-child(6),
+        .document-item-result-table td:nth-child(6) {
+            width: 18%;
+        }
+
+        .document-item-result-table th {
+            padding: 8px 7px;
+            font-size: 10px;
+            white-space: nowrap;
+        }
+
+        .document-item-result-table td {
+            overflow-wrap: anywhere;
+            padding: 9px 7px;
+        }
+
+        .document-item-results .document-empty-cell {
+            background: #fafafa;
+            padding: 14px 8px;
+        }
+
+        .document-item-detail small {
+            display: block;
+            margin-top: 2px;
+            color: #52525b;
+            line-height: 1.4;
+        }
+
+        .document-empty-cell {
+            text-align: center;
+            color: #71717a;
+        }
+
+        @media (max-width: 760px) {
+            .document {
+                margin: 0 auto;
+                padding: 24px 18px;
+                box-shadow: none;
+            }
+
+        }
+
+        .items-table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+
+        .items-table th,
+        .items-table td {
+            padding: 9px 7px;
+            border-bottom: 1px solid #d4d4d8;
+            vertical-align: top;
+        }
+
+        .items-table th {
+            background: #f4f4f5;
+            color: #3f3f46;
+            font-size: 11px;
+            font-weight: 700;
+        }
+
+        .items-table td {
+            font-size: 12px;
+        }
+
+        .items-table tbody tr:nth-child(even) {
+            background: #fcfcfc;
+        }
+
+        .item-code {
+            font-weight: 700;
+            overflow-wrap: anywhere;
+        }
+
+        .document-summary {
+            margin-top: 20px;
+            border-top: 2px solid #d4d4d8;
+            padding-top: 14px;
+            text-align: right;
+            font-weight: 700;
+        }
+
+        .document-closing {
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        .document-totals-table {
+            margin-top: 12px;
+        }
+
+        .document-summary > .document-section-title {
+            text-align: left;
+        }
+
+        .document-footer {
+            margin-top: 32px;
+            color: #52525b;
+            text-align: center;
+        }
+
+        .document-signatures {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 20px;
+        }
+
+        .document-signature {
+            display: grid;
+            gap: 4px;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        .document-signature-line {
+            width: 80%;
+            margin: 44px auto 4px;
+            border-top: 1px solid #71717a;
+        }
+
+        .document-print-button {
+            display: block;
+            margin: 16px auto;
+            border: 0;
+            border-radius: 6px;
+            background: #c99700;
+            padding: 9px 16px;
+            color: #18181b;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        @media print {
+            body {
+                background: #fff;
+            }
+
+            .document-header {
+                padding-bottom: 12px;
+            }
+
+            .document {
+                max-width: none;
+                margin: 0;
+                padding: 0;
+                box-shadow: none;
+            }
+
+            .document-meta {
+                gap: 8px 24px;
+                margin: 12px 0 16px;
+            }
+
+            .document-item-results {
+                grid-template-columns: minmax(0, 1fr);
+                gap: 12px;
+            }
+
+            .document-section-title {
+                margin-bottom: 6px;
+            }
+
+            .document-print-button {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    @php
+        $items = $transaction->items->sortBy('item_id')->values();
+        $inspectors = $items
+            ->map(fn ($item) => $item->inspection?->inspector)
+            ->filter()
+            ->unique('user_id')
+            ->values();
+        $passedItems = $items
+            ->filter(fn ($item): bool => $item->inspection?->result_status === 'approved')
+            ->values();
+        $notPassedItems = $items
+            ->reject(fn ($item): bool => $item->inspection?->result_status === 'approved')
+            ->values();
+        $recommendationTextForScore = static function (mixed $score) use ($recommendations): ?string {
+            if (! is_numeric($score)) {
+                return null;
+            }
+
+            $score = (float) $score;
+            $recommendation = $recommendations->first(
+                fn (\App\Models\InspectionRecommendation $recommendation): bool => (float) $recommendation->minimum_score <= $score
+                    && (float) $recommendation->maximum_score >= $score,
+            );
+
+            return $recommendation?->recommendation_text;
+        };
+        $groupItemsBySku = fn ($items) => $items->groupBy(
+            fn ($item): string => filled($item->sku_snapshot)
+                ? 'sku:'.mb_strtolower(trim($item->sku_snapshot))
+                : 'item:'.$item->getKey(),
+        );
+        $itemsBySku = $groupItemsBySku($items);
+        $passedItemsBySku = $groupItemsBySku($passedItems);
+        $notPassedItemsBySku = $groupItemsBySku($notPassedItems);
+        $microSmallItems = $items
+            ->filter(fn ($item): bool => mb_strtolower(trim($item->goldType?->type_name ?? '')) !== 'kilobar')
+            ->values();
+        $goldbarItems = $items->filter(
+            fn ($item): bool => mb_strtolower(trim($item->goldType?->type_name ?? '')) === 'kilobar',
+        )->values();
+        $microSmallQrWeight = $microSmallItems->sum(
+            fn ($item): float => is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : 0,
+        );
+        $microSmallQcWeights = $microSmallItems->map(
+            fn ($item): mixed => $item->inspection?->details
+                ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                ?->manual_value,
+        )->filter(fn ($weight): bool => is_numeric($weight));
+        $goldbarQcWeights = $goldbarItems->map(
+            fn ($item): mixed => $item->inspection?->details
+                ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                ?->manual_value,
+        )->filter(fn ($weight): bool => is_numeric($weight));
+        $typeTotals = collect(['Micro Goldbar', 'Small Goldbar', 'Goldbar'])
+            ->map(function (string $typeName) use ($items): array {
+                $typeItems = $items->filter(fn ($item): bool => \App\Models\BuybackTransaction::goldTypeLabel(
+                    $item->goldType?->type_name,
+                    is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                ) === $typeName);
+                $qcWeights = $typeItems->map(
+                    fn ($item): mixed => $item->inspection?->details
+                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                        ?->manual_value,
+                )->filter(fn ($weight): bool => is_numeric($weight));
+
+                return [
+                    'name' => $typeName,
+                    'count' => $typeItems->count(),
+                    'qr_weight' => $typeName === 'Goldbar'
+                        ? null
+                        : $typeItems->sum(fn ($item): float => is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : 0),
+                    'qc_weight' => $typeName !== 'Micro Goldbar' && $qcWeights->isNotEmpty()
+                        ? (float) $qcWeights->sum()
+                        : null,
+                ];
+            })
+            ->filter(fn (array $total): bool => $total['count'] > 0);
+        $totalQcWeight = $microSmallQcWeights->sum() + $goldbarQcWeights->sum();
+    @endphp
+
+    <main class="document">
+        <header class="document-header">
+            <div>
+                <span class="document-label">HARTADINATA ABADI</span>
+                <h1>Dokumen Transaksi Buyback</h1>
+            </div>
+            <strong>{{ $transaction->transaction_number ?: '—' }}</strong>
+        </header>
+
+        <section class="document-meta" aria-label="Informasi transaksi">
+            <div><span>No. Surat</span><strong>{{ $transaction->letter_number ?: '—' }}</strong></div>
+            <div><span>Tanggal</span><strong>{{ $transaction->received_date ? \Illuminate\Support\Carbon::parse($transaction->received_date)->format('d/m/Y') : '—' }}</strong></div>
+            <div><span>Channel</span><strong>{{ $transaction->channel?->channel_name ?? '—' }}</strong></div>
+            <div><span>Pelaksana</span><strong>{{ $transaction->creator?->full_name ?? '—' }}</strong></div>
+        </section>
+
+        @if ($items->isNotEmpty())
+            <section class="document-item-results" aria-label="Hasil pemeriksaan barang">
+                <div>
+                    <h2 class="document-section-title">Barang Lolos</h2>
+                    <table class="items-table document-item-result-table">
+                        <thead>
+                            <tr>
+                                <th>No.</th>
+                                <th>SKU</th>
+                                <th>Barang</th>
+                                <th>Berat QC</th>
+                                <th>Hasil bobot QC</th>
+                                <th>Rekomendasi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @php
+                                $skuNumber = 0;
+                            @endphp
+                            @forelse ($passedItemsBySku as $skuItems)
+                                @foreach ($skuItems as $item)
+                                    @php
+                                        if ($loop->first) {
+                                            $skuNumber++;
+                                        }
+                                        $measuredWeight = $item->inspection?->details
+                                            ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                                        ?->manual_value;
+                                        $displayItemCode = filled($item->ema_code_snapshot)
+                                            ? $item->ema_code_snapshot
+                                            : ($item->production_code_snapshot ?: $item->identification_code ?: 'Barang');
+                                        $displayType = \App\Models\BuybackTransaction::goldTypeLabel(
+                                            $item->goldType?->type_name,
+                                            is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                                        ) ?? '—';
+                                    @endphp
+                                    <tr>
+                                        @if ($loop->first)
+                                            <td rowspan="{{ $skuItems->count() }}">{{ $skuNumber }}</td>
+                                            <td rowspan="{{ $skuItems->count() }}">{{ $item->sku_snapshot ?: '—' }}</td>
+                                        @endif
+                                        <td class="document-item-detail">
+                                            <strong class="item-code">{{ $displayItemCode }}</strong>
+                                            <small>{{ $displayType }}@if ($item->weight_snapshot !== null) · Data produk: {{ rtrim(rtrim(number_format((float) $item->weight_snapshot, 3, ',', '.'), '0'), ',') }} g @endif</small>
+                                        </td>
+                                        <td>{{ is_numeric($measuredWeight) ? rtrim(rtrim(number_format((float) $measuredWeight, 3, ',', '.'), '0'), ',').' g' : '—' }}</td>
+                                        <td>{{ is_numeric($item->inspection?->recommendation_score)
+                                            ? number_format((float) $item->inspection->recommendation_score, 2, ',', '.').' / 100'
+                                            : '-' }}</td>
+                                        <td>{{ $recommendationTextForScore($item->inspection?->recommendation_score) ?? '-' }}</td>
+                                    </tr>
+                                @endforeach
+                            @empty
+                                <tr>
+                                    <td colspan="6" class="document-empty-cell">Belum ada barang yang lolos.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+
+                <div>
+                    <h2 class="document-section-title">Barang Tidak Lolos</h2>
+                    <table class="items-table document-item-result-table">
+                        <thead>
+                            <tr>
+                                <th>No.</th>
+                                <th>SKU</th>
+                                <th>Barang</th>
+                                <th>Berat QC</th>
+                                <th>Hasil bobot QC</th>
+                                <th>Rekomendasi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @php
+                                $skuNumber = 0;
+                            @endphp
+                            @forelse ($notPassedItemsBySku as $skuItems)
+                                @foreach ($skuItems as $item)
+                                    @php
+                                        if ($loop->first) {
+                                            $skuNumber++;
+                                        }
+                                        $measuredWeight = $item->inspection?->details
+                                            ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                                        ?->manual_value;
+                                        $displayItemCode = filled($item->ema_code_snapshot)
+                                            ? $item->ema_code_snapshot
+                                            : ($item->production_code_snapshot ?: $item->identification_code ?: 'Barang');
+                                        $displayType = \App\Models\BuybackTransaction::goldTypeLabel(
+                                            $item->goldType?->type_name,
+                                            is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                                        ) ?? '—';
+                                    @endphp
+                                    <tr>
+                                        @if ($loop->first)
+                                            <td rowspan="{{ $skuItems->count() }}">{{ $skuNumber }}</td>
+                                            <td rowspan="{{ $skuItems->count() }}">{{ $item->sku_snapshot ?: '—' }}</td>
+                                        @endif
+                                        <td class="document-item-detail">
+                                            <strong class="item-code">{{ $displayItemCode }}</strong>
+                                            <small>
+                                                {{ $displayType }}
+                                                @if ($item->weight_snapshot !== null)
+                                                    · Data produk: {{ rtrim(rtrim(number_format((float) $item->weight_snapshot, 3, ',', '.'), '0'), ',') }} g
+                                                @endif
+                                                · {{ $item->inspection?->result_status === 'rejected' ? 'Ditolak' : 'Belum diperiksa' }}
+                                            </small>
+                                        </td>
+                                        <td>{{ is_numeric($measuredWeight) ? rtrim(rtrim(number_format((float) $measuredWeight, 3, ',', '.'), '0'), ',').' g' : '—' }}</td>
+                                        <td>{{ is_numeric($item->inspection?->recommendation_score)
+                                            ? number_format((float) $item->inspection->recommendation_score, 2, ',', '.').' / 100'
+                                            : '-' }}</td>
+                                        <td>{{ $recommendationTextForScore($item->inspection?->recommendation_score) ?? '-' }}</td>
+                                    </tr>
+                                @endforeach
+                            @empty
+                                <tr>
+                                    <td colspan="6" class="document-empty-cell">Tidak ada barang yang ditolak atau menunggu pemeriksaan.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        @endif
+
+        <section class="document-closing" aria-label="Ringkasan dan pengesahan transaksi">
+            <div class="document-summary">
+                <h2 class="document-section-title">Total Barang</h2>
+                <table class="items-table document-totals-table">
+                    <thead>
+                        <tr>
+                            <th>Jenis Emas</th>
+                            <th>Jumlah</th>
+                            @if ($microSmallItems->isNotEmpty())
+                                <th>Berat Terdaftar Pada Sistem</th>
+                            @endif
+                            <th>Berat Hasil Pemeriksaan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($typeTotals as $typeTotal)
+                            <tr>
+                                <td>{{ $typeTotal['name'] }}</td>
+                                <td>{{ $typeTotal['count'] }}</td>
+                                @if ($microSmallItems->isNotEmpty())
+                                    <td>{{ $typeTotal['qr_weight'] !== null
+                                        ? rtrim(rtrim(number_format((float) $typeTotal['qr_weight'], 3, ',', '.'), '0'), ',').' g'
+                                        : '—' }}</td>
+                                @endif
+                                <td>{{ $typeTotal['qc_weight'] !== null
+                                    ? rtrim(rtrim(number_format((float) $typeTotal['qc_weight'], 3, ',', '.'), '0'), ',').' g'
+                                    : '—' }}</td>
+                            </tr>
+                        @endforeach
+                        <tr>
+                            <th>Total keseluruhan</th>
+                            <th>{{ $items->count() }}</th>
+                            @if ($microSmallItems->isNotEmpty())
+                                <th>{{ rtrim(rtrim(number_format((float) $microSmallQrWeight, 3, ',', '.'), '0'), ',') }} g</th>
+                            @endif
+                            <th>{{ $microSmallQcWeights->isNotEmpty() || $goldbarQcWeights->isNotEmpty()
+                                ? rtrim(rtrim(number_format((float) $totalQcWeight, 3, ',', '.'), '0'), ',').' g'
+                                : '—' }}</th>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <footer class="document-footer document-signatures">
+                <div class="document-signature">
+                    <span> Mengetahui</span>
+                    <div class="document-signature-line"></div>
+                </div>
+                @forelse ($inspectors as $inspector)
+                    <div class="document-signature">
+                        <span>Pemeriksa</span>
+                        <div class="document-signature-line"></div>
+                        <strong>{{ $inspector->full_name }}</strong>
+                    </div>
+                @empty
+                    <div class="document-signature">
+                        <span>Pemeriksa QC</span>
+                        <div class="document-signature-line"></div>
+                        <strong>—</strong>
+                    </div>
+                @endforelse
+            </footer>
+        </section>
+
+        <button class="document-print-button" type="button" onclick="window.print()">Cetak Dokumen</button>
+    </main>
+
+    <script>
+        window.addEventListener('load', () => window.print());
+    </script>
+</body>
+</html>

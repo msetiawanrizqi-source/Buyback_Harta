@@ -1,0 +1,5731 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Pages\BuybackItemDetails;
+use App\Filament\Pages\BuybackTransactionDetails;
+use App\Filament\Pages\CompleteBuyback;
+use App\Filament\Pages\InspectBuyback;
+use App\Filament\Pages\InspectionRecommendationsPage;
+use App\Filament\Pages\ManualInspectionChecklistPage;
+use App\Filament\Pages\ReceiveBuybackTransaction;
+use App\Filament\Pages\VerifyBuyback;
+use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
+use App\Filament\Resources\GoldTypeResource\Pages\CreateGoldType;
+use App\Filament\Resources\RoleResource;
+use App\Filament\Resources\RoleResource\Pages\CreateRole as CreateAccessRole;
+use App\Filament\Resources\RoleResource\Pages\ListRoles;
+use App\Filament\Resources\UserResource\Pages\CreateUser;
+use App\Filament\Resources\UserResource\Pages\ListUsers;
+use App\Filament\Widgets\BuybackStats;
+use App\Filament\Widgets\RecentBuybackTransactions;
+use App\Filament\Widgets\WeightDiscrepancies;
+use App\Models\AccessPermission;
+use App\Models\AccessRole;
+use App\Models\BuybackItem;
+use App\Models\BuybackTransaction;
+use App\Models\Department;
+use App\Models\InspectionRecommendation;
+use App\Models\Printer;
+use App\Models\Role;
+use App\Models\User;
+use Database\Seeders\ChannelSeeder;
+use Database\Seeders\GoldTypeSeeder;
+use Database\Seeders\InspectionChecklistSeeder;
+use Database\Seeders\PermissionRoleSeeder;
+use Filament\Facades\Filament;
+use Filament\Pages\Auth\Login;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class FilamentDashboardTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_panel_requires_login_and_exposes_login_form(): void
+    {
+        $this->get('/admin')
+            ->assertRedirect('/admin/login');
+
+        $this->get('/admin/login')
+            ->assertOk()
+            ->assertSee('Email')
+            ->assertSee('Password');
+    }
+
+    public function test_active_user_can_access_panel_and_user_department_resources(): void
+    {
+        $user = $this->createUser('active');
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $response = $this->actingAs($user)->get('/admin');
+
+        $response
+            ->assertOk()
+            ->assertSee('admin-sidebar-profile')
+            ->assertSee('Panel Test User')
+            ->assertSee('Administrator')
+            ->assertSee('Dark theme')
+            ->assertSee('Light theme')
+            ->assertDontSee('Animasi')
+            ->assertSee('Logout')
+            ->assertSee('new MutationObserver(shortenPageTitle)', false)
+            ->assertSee('css/filament/filament/app.css')
+            ->assertSee('css/filament/admin/theme.css');
+
+        $this->assertSame(
+            1,
+            substr_count((string) $response->getContent(), 'class="admin-sidebar-profile-action"'),
+        );
+
+        $this->get('/admin/users')->assertOk()->assertSee('Pengguna');
+        $this->get('/admin/departments')->assertOk()->assertSee('Departemen');
+    }
+
+    public function test_default_user_avatar_uses_hartadinata_brand_colors(): void
+    {
+        $user = $this->createUser('active');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $avatarUrl = Filament::getUserAvatarUrl($user);
+
+        $this->assertSame(
+            'https://ui-avatars.com/api/?name=P+T+U&color=211F1A&background=D4AF37&bold=true',
+            $avatarUrl,
+        );
+    }
+
+    public function test_gold_product_resource_page_is_removed(): void
+    {
+        $user = $this->createUser('active');
+
+        $this->actingAs($user)
+            ->get('/admin')
+            ->assertOk()
+            ->assertDontSee('Produk Emas');
+
+        $this->get('/admin/gold-products')->assertNotFound();
+    }
+
+    public function test_gold_type_list_does_not_show_product_count_column(): void
+    {
+        $user = $this->createUser('active');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($user)
+            ->get('/admin/gold-types')
+            ->assertOk()
+            ->assertDontSee('Produk');
+    }
+
+    public function test_permission_seeder_preserves_legacy_gold_product_permissions_and_assignments(): void
+    {
+        $this->createUser('active');
+        $permission = AccessPermission::query()->create([
+            'name' => 'gold-products.view',
+            'guard_name' => 'web',
+            'display_name' => 'Lihat produk emas',
+        ]);
+        $role = AccessRole::findOrCreate('Legacy Product Manager', 'web');
+        $role->permissions()->attach($permission);
+
+        app(PermissionRoleSeeder::class)->run();
+
+        $this->assertDatabaseHas('access_permissions', [
+            'name' => 'gold-products.view',
+            'guard_name' => 'web',
+        ]);
+        $this->assertTrue($role->fresh()->permissions()->whereKey($permission->getKey())->exists());
+    }
+
+    public function test_permission_seeder_preserves_legacy_item_creation_permission_and_assignment(): void
+    {
+        $this->createUser('active');
+        $permission = AccessPermission::query()->create([
+            'name' => 'items.create',
+            'guard_name' => 'web',
+            'display_name' => 'Tambah barang buyback',
+        ]);
+        $role = AccessRole::findOrCreate('Legacy Item Creator', 'web');
+        $role->permissions()->attach($permission);
+
+        app(PermissionRoleSeeder::class)->run();
+
+        $this->assertDatabaseHas('access_permissions', [
+            'name' => 'items.create',
+            'guard_name' => 'web',
+        ]);
+        $this->assertTrue($role->fresh()->permissions()->whereKey($permission->getKey())->exists());
+    }
+
+    public function test_permission_seeder_adds_defaults_without_replacing_existing_role_assignments(): void
+    {
+        $this->createUser('active');
+        $permission = AccessPermission::query()->create([
+            'name' => 'custom.export',
+            'guard_name' => 'web',
+            'display_name' => 'Ekspor data',
+        ]);
+        $operator = AccessRole::query()->where('name', 'Operator Buyback')->firstOrFail();
+        $operator->givePermissionTo($permission);
+        $checklistManager = AccessRole::findOrCreate('Existing Checklist Manager', 'web');
+        $checklistManager->givePermissionTo('inspection.checklists.manage');
+
+        app(PermissionRoleSeeder::class)->run();
+
+        $operator = $operator->fresh();
+        $checklistManager = $checklistManager->fresh();
+        $this->assertTrue($operator->hasPermissionTo('custom.export'));
+        $this->assertTrue($operator->hasPermissionTo('buyback.inspect'));
+        $this->assertTrue($checklistManager->hasPermissionTo('inspection.checklists.manage'));
+        $this->assertTrue($checklistManager->hasPermissionTo('inspection.recommendations.manage'));
+        $this->assertDatabaseHas('access_permissions', [
+            'name' => 'inspection.recommendations.manage',
+            'guard_name' => 'web',
+            'display_name' => 'Kelola rekomendasi QC',
+        ]);
+    }
+
+    public function test_checklist_manager_creates_edits_deactivates_and_reactivates_items_individually(): void
+    {
+        $this->actingAs($this->createUser('active'));
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Ring',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $page = Livewire::test(ManualInspectionChecklistPage::class)
+            ->assertSee('Buat pemeriksaan')
+            ->assertSee('Pemeriksaan aktif')
+            ->assertSee('Belum ada pemeriksaan aktif')
+            ->call('startCreating')
+            ->assertSet('inputType', 'select')
+            ->assertDontSee('<option value="checkbox"', false)
+            ->set('inputType', 'checkbox')
+            ->call('saveChecklist')
+            ->assertHasErrors('inputType')
+            ->set('inputType', 'select')
+            ->set('checklistName', 'Kondisi segel')
+            ->set('description', 'Pastikan segel tertutup')
+            ->set('isRequired', true)
+            ->assertSet('responseOptions.0.weight_percentage', '0')
+            ->call('saveChecklist')
+            ->assertHasNoErrors()
+            ->assertSee('manual-checklist-matrix', false)
+            ->assertSee('Kondisi segel')
+            ->assertSee('Pastikan segel tertutup')
+            ->assertSee('confirmChecklistDeactivation', false)
+            ->assertDontSee('wire:confirm', false)
+            ->assertSee('dark:bg-gray-900', false);
+
+        $checklistId = (int) DB::table('inspection_checklists')
+            ->where('gold_type_id', $goldTypeId)
+            ->value('checklist_id');
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $checklistId,
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Kondisi segel',
+            'input_type' => 'select',
+            'description' => 'Pastikan segel tertutup',
+            'status' => 'active',
+        ]);
+
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $checklistId)
+            ->update([
+                'weight_percentage' => '35.00',
+                'response_options' => json_encode([
+                    ['label' => 'Ada dan kondisi baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
+                    ['label' => 'Ada, tetapi rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kerusakan'],
+                    ['label' => 'Tidak ada', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan tidak ada'],
+                ]),
+            ]);
+
+        $page
+            ->call('editChecklist', $checklistId)
+            ->assertSet('checklistName', 'Kondisi segel')
+            ->assertDontSee('Bobot')
+            ->assertSee('wire:model.live="inputType"', false)
+            ->set('inputType', 'select')
+            ->assertSee('Pilihan jawaban')
+            ->assertSet('responseOptions.0.label', 'Ada dan kondisi baik')
+            ->assertSet('responseOptions.1.label', 'Ada, tetapi rusak')
+            ->assertSet('responseOptions.2.label', 'Tidak ada')
+            ->set('responseOptions.0.label', 'Sesuai')
+            ->set('responseOptions.1.label', 'Tidak sesuai')
+            ->call('saveChecklist')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $checklistId,
+            'weight_percentage' => null,
+            'response_options' => json_encode([
+                ['label' => 'Sesuai', 'result' => 'pass', 'requires_note' => false, 'note_label' => null, 'weight_percentage' => '35.00'],
+                ['label' => 'Tidak sesuai', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kerusakan', 'weight_percentage' => '35.00'],
+                ['label' => 'Tidak ada', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan tidak ada', 'weight_percentage' => '35.00'],
+            ]),
+        ]);
+
+        preg_match('/<thead>(.*?)<\/thead>/s', $page->html(), $masterChecklistHeader);
+        $masterChecklistHeaderText = strip_tags($masterChecklistHeader[1]);
+        $this->assertStringNotContainsString('Sesuai', $masterChecklistHeaderText);
+        $this->assertStringNotContainsString('Tidak sesuai', $masterChecklistHeaderText);
+
+        $page
+            ->call('editChecklist', $checklistId)
+            ->set('inputType', 'number')
+            ->set('checklistName', 'Kondisi kemasan')
+            ->set('description', 'Dalam gram')
+            ->set('weightPercentage', '100.01')
+            ->call('saveChecklist')
+            ->assertHasErrors('weightPercentage')
+            ->set('weightPercentage', '42')
+            ->assertSee('id="checklist-weight-percentage"', false)
+            ->call('saveChecklist')
+            ->assertHasNoErrors()
+            ->assertSee('Kondisi kemasan')
+            ->assertDontSee('Diisi saat QC')
+            ->assertDontSee('Hasil ukur')
+            ->assertDontSee('Input angka');
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $checklistId,
+            'checklist_name' => 'Kondisi kemasan',
+            'input_type' => 'number',
+            'description' => 'Dalam gram',
+            'weight_percentage' => '42.00',
+            'status' => 'active',
+        ]);
+
+        $page
+            ->call('editChecklist', $checklistId)
+            ->assertSet('weightPercentage', '42.00');
+
+        $page
+            ->call('deactivateChecklist', $checklistId)
+            ->assertSee('Pemeriksaan nonaktif')
+            ->assertSee('Kondisi kemasan')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $checklistId,
+            'status' => 'inactive',
+        ]);
+
+        $page
+            ->call('reactivateChecklist', $checklistId)
+            ->assertHasNoErrors()
+            ->assertSee('Kondisi kemasan');
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $checklistId,
+            'status' => 'active',
+        ]);
+    }
+
+    public function test_checklist_manager_rejects_case_insensitive_duplicate_names(): void
+    {
+        $this->actingAs($this->createUser('active'));
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Ring',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $page = Livewire::test(ManualInspectionChecklistPage::class)
+            ->set('selectedGoldTypeId', $goldTypeId)
+            ->call('startCreating')
+            ->set('checklistName', 'Kondisi segel')
+            ->call('saveChecklist')
+            ->assertHasNoErrors();
+
+        $page
+            ->call('startCreating')
+            ->set('checklistName', 'kondisi SEGEL')
+            ->call('saveChecklist')
+            ->assertHasErrors('checklistName')
+            ->assertSee('Nama pemeriksaan sudah pernah digunakan untuk jenis emas ini.');
+
+        $this->assertDatabaseCount('inspection_checklists', 1);
+    }
+
+    public function test_qc_recommendations_can_be_created_updated_validated_and_deleted(): void
+    {
+        $this->actingAs($this->createUser('active'));
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->assertFalse(Schema::hasColumn('inspection_recommendations', 'priority'));
+
+        $page = Livewire::test(InspectionRecommendationsPage::class)
+            ->assertSee('Master Rekomendasi QC')
+            ->call('startCreating')
+            ->assertSet('maximumScore', '100')
+            ->assertSet('minimumScore', '0')
+            ->assertSeeInOrder(['Bobot minimum (%)', 'Bobot maksimum (%)'])
+            ->set('minimumScore', '80')
+            ->set('maximumScore', '70')
+            ->set('recommendationText', 'Perlu pemeriksaan ulang')
+            ->call('saveRecommendation')
+            ->assertHasErrors('maximumScore')
+            ->assertSee('Bobot minimum tidak boleh melebihi bobot maksimum.');
+
+        $page
+            ->set('minimumScore', '80')
+            ->set('maximumScore', '100')
+            ->set('recommendationText', 'Perlu pemeriksaan ulang')
+            ->call('saveRecommendation')
+            ->assertHasNoErrors()
+            ->assertSee('Perlu pemeriksaan ulang')
+            ->assertSee('Rentang bobot (minimum – maksimum)')
+            ->assertSee('100%')
+            ->assertSee('80%');
+
+        $recommendationId = (int) DB::table('inspection_recommendations')
+            ->value('recommendation_id');
+
+        $this->assertDatabaseHas('inspection_recommendations', [
+            'recommendation_id' => $recommendationId,
+            'minimum_score' => '80.00',
+            'maximum_score' => '100.00',
+            'recommendation_text' => 'Perlu pemeriksaan ulang',
+            'is_active' => true,
+        ]);
+
+        InspectionRecommendation::query()->create([
+            'minimum_score' => '0.00',
+            'maximum_score' => '70.00',
+            'recommendation_text' => 'Rentang rendah',
+            'is_active' => true,
+        ]);
+        InspectionRecommendation::query()->create([
+            'minimum_score' => '70.00',
+            'maximum_score' => '80.00',
+            'recommendation_text' => 'Rentang menengah',
+            'is_active' => true,
+        ]);
+
+        $page
+            ->call('cancelForm')
+            ->assertSeeInOrder(['0%', '–', '70%', '70%', '–', '80%', '80%', '–', '100%'])
+            ->assertSeeInOrder(['Rentang rendah', 'Rentang menengah', 'Perlu pemeriksaan ulang']);
+
+        $this->assertSame(
+            [0.0, 70.0, 80.0],
+            $page->instance()->recommendations()
+                ->map(fn (InspectionRecommendation $recommendation): float => (float) $recommendation->minimum_score)
+                ->all(),
+        );
+
+        $page
+            ->call('editRecommendation', $recommendationId)
+            ->assertSet('maximumScore', '100')
+            ->assertSet('minimumScore', '80')
+            ->set('recommendationText', 'Catatan diperbarui')
+            ->set('isActive', false)
+            ->call('saveRecommendation')
+            ->assertHasNoErrors()
+            ->assertSee('Catatan diperbarui')
+            ->assertSee('Nonaktif')
+            ->call('deleteRecommendation', $recommendationId)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseMissing('inspection_recommendations', [
+            'recommendation_id' => $recommendationId,
+        ]);
+    }
+
+    public function test_qc_recommendation_master_requires_recommendation_management_permission(): void
+    {
+        $user = $this->createUser('active');
+        $role = AccessRole::findOrCreate('Checklist Only Test', 'web');
+        $role->syncPermissions(['inspection.checklists.manage']);
+        $user->syncRoles($role);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($user)
+            ->get('/admin/rekomendasi-qc')
+            ->assertForbidden();
+
+        $role->syncPermissions(['inspection.recommendations.manage']);
+        $this->get('/admin/rekomendasi-qc')->assertOk();
+        Livewire::test(InspectionRecommendationsPage::class)
+            ->call('startCreating')
+            ->assertSet('formOpen', true);
+    }
+
+    public function test_editing_legacy_checkbox_checklist_converts_it_to_questionnaire(): void
+    {
+        $this->actingAs($this->createUser('active'));
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Legacy Checklist Test',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        $checklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Kondisi lama',
+            'input_type' => 'checkbox',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $page = Livewire::test(ManualInspectionChecklistPage::class)
+            ->set('selectedGoldTypeId', $goldTypeId)
+            ->call('editChecklist', $checklistId)
+            ->assertSet('inputType', 'select')
+            ->assertDontSee('Jawaban lama (data yang sudah ada)')
+            ->assertSee('Kuesioner (opsi jawaban)')
+            ->assertDontSee('Sesuai / tidak sesuai')
+            ->call('saveChecklist')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $checklistId,
+            'input_type' => 'select',
+            'response_options' => json_encode([
+                ['label' => 'Ada dan kondisi baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null, 'weight_percentage' => '0.00'],
+                ['label' => 'Ada, tetapi rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kerusakan', 'weight_percentage' => '0.00'],
+                ['label' => 'Tidak ada', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan tidak ada', 'weight_percentage' => '0.00'],
+            ]),
+        ]);
+    }
+
+    public function test_checklist_manager_saves_select_options_and_failure_reason_configuration(): void
+    {
+        $this->actingAs($this->createUser('active'));
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Pendant',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $page = Livewire::test(ManualInspectionChecklistPage::class)
+            ->set('selectedGoldTypeId', $goldTypeId)
+            ->call('startCreating')
+            ->set('checklistName', 'Kondisi segel')
+            ->set('inputType', 'select')
+            ->set('description', 'Periksa segel dan kemasan.')
+            ->set('responseOptions', [
+                ['label' => 'Segel baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => '', 'weight_percentage' => '60'],
+                ['label' => 'Segel rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kerusakan', 'weight_percentage' => '25'],
+                ['label' => 'Segel tidak ada', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan tidak ada', 'weight_percentage' => '15'],
+            ])
+            ->assertSee('responseOptions.0.weight_percentage', false)
+            ->assertDontSee('Bobot')
+            ->set('responseOptions.0.weight_percentage', '100.01')
+            ->call('saveChecklist')
+            ->assertHasErrors('responseOptions.0.weight_percentage')
+            ->set('responseOptions.0.weight_percentage', '60')
+            ->call('saveChecklist')
+            ->assertHasNoErrors()
+            ->assertSee('Kuesioner')
+            ->assertSee('Segel baik')
+            ->assertSee('Segel rusak')
+            ->assertSee('Alasan kerusakan')
+            ->assertSee('Alasan tidak ada')
+            ->assertDontSee('Total bobot')
+            ->assertDontSee('<option value="checkbox"', false);
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Kondisi segel',
+            'input_type' => 'select',
+            'description' => 'Periksa segel dan kemasan.',
+            'response_options' => json_encode([
+                ['label' => 'Segel baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null, 'weight_percentage' => '60.00'],
+                ['label' => 'Segel rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kerusakan', 'weight_percentage' => '25.00'],
+                ['label' => 'Segel tidak ada', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan tidak ada', 'weight_percentage' => '15.00'],
+            ]),
+            'status' => 'active',
+        ]);
+
+        $checklistId = (int) DB::table('inspection_checklists')
+            ->where('gold_type_id', $goldTypeId)
+            ->value('checklist_id');
+
+        $page
+            ->call('editChecklist', $checklistId)
+            ->assertSet('responseOptions.0.weight_percentage', '60.00')
+            ->assertSet('responseOptions.1.weight_percentage', '25.00')
+            ->assertSet('responseOptions.2.weight_percentage', '15.00');
+    }
+
+    public function test_user_without_checklist_permission_cannot_access_checklist_page(): void
+    {
+        $user = $this->createUser('active');
+        $role = AccessRole::findOrCreate('No Checklist Permission', 'web');
+        $role->syncPermissions(['dashboard.view']);
+        $user->syncRoles($role);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($user)
+            ->get('/admin')
+            ->assertOk()
+            ->assertDontSee('Checklist Pemeriksaan');
+
+        $this->get('/admin/checklist-pemeriksaan')
+            ->assertForbidden();
+    }
+
+    public function test_user_with_checklist_management_permission_can_access_checklist_page(): void
+    {
+        $user = $this->createUser('active');
+        $role = AccessRole::findOrCreate('Checklist Manager Test', 'web');
+        $role->syncPermissions(['dashboard.view', 'inspection.checklists.manage']);
+        $user->syncRoles($role);
+        DB::table('gold_types')->insert([
+            'type_name' => 'Checklist Test',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($user);
+
+        Livewire::test(ManualInspectionChecklistPage::class)
+            ->assertSee('Buat pemeriksaan');
+    }
+
+    public function test_user_without_user_management_permission_cannot_open_user_resource(): void
+    {
+        $user = $this->createUser('active');
+        $user->syncRoles('Operator Buyback');
+
+        $this->actingAs($user)
+            ->get('/admin/users')
+            ->assertForbidden();
+    }
+
+    public function test_user_manager_without_role_assignment_permission_cannot_assign_roles(): void
+    {
+        $user = $this->createUser('active');
+        $role = AccessRole::findOrCreate('User Manager Test', 'web');
+        $role->syncPermissions(['users.view', 'users.create']);
+        $user->syncRoles($role);
+        $this->actingAs($user);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(CreateUser::class)
+            ->assertFormFieldIsHidden('roles');
+    }
+
+    public function test_transaction_delete_action_removes_inspected_items_and_their_qc_history(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'DELETE-INSPECTED-ITEM',
+            'item_status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $inspectionId = DB::table('inspections')->insertGetId([
+            'item_id' => $itemId,
+            'inspected_by' => User::query()->where('email', 'panel-active@example.test')->value('user_id'),
+            'result_status' => 'approved',
+            'inspected_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $checklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Delete test checklist',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspectionId,
+            'checklist_id' => $checklistId,
+            'checklist_name_snapshot' => 'Delete test checklist',
+            'result' => 'pass',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->mountTableAction('delete', BuybackTransaction::query()->findOrFail($transactionId))
+            ->callMountedTableAction()
+            ->assertHasNoTableActionErrors();
+
+        $this->assertDatabaseMissing('inspection_details', ['inspection_id' => $inspectionId]);
+        $this->assertDatabaseMissing('inspections', ['inspection_id' => $inspectionId]);
+        $this->assertDatabaseMissing('buyback_items', ['item_id' => $itemId]);
+        $this->assertDatabaseMissing('buyback_transactions', ['transaction_id' => $transactionId]);
+    }
+
+    public function test_transaction_list_offers_continue_for_uninspected_items_before_view_and_delete(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        app(GoldTypeSeeder::class)->run();
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'RESUME-QC-ITEM',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $page = Livewire::test(ListBuybackTransactions::class);
+
+        $page->assertSeeInOrder(['Lanjutkan', 'Lihat detail', 'Delete'])
+            ->assertDontSee('Edit')
+            ->assertSee(InspectBuyback::getUrl([
+                'transaction' => $transactionId,
+                'item' => $itemId,
+            ]));
+
+        DB::table('inspections')->insert([
+            'item_id' => $itemId,
+            'inspected_by' => User::query()->where('email', 'panel-active@example.test')->value('user_id'),
+            'result_status' => 'approved',
+            'inspected_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('buyback_items')
+            ->where('item_id', $itemId)
+            ->update(['item_status' => 'approved']);
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->assertSee('Lanjutkan')
+            ->assertSee(CompleteBuyback::getUrl(['transaction' => $transactionId]));
+    }
+
+    public function test_transaction_list_resumes_verification_after_receipt_information_is_saved(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 2]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->assertSee('Lanjutkan')
+            ->assertSee(VerifyBuyback::getUrl(['transaction' => $transactionId]));
+    }
+
+    public function test_transaction_list_resumes_goldbar_reception_in_manual_inspection(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        $goldTypes = $this->createSupportedReceptionGoldTypes();
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        DB::table('buyback_transaction_type_targets')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypes['kilobar'],
+            'quantity' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->assertSee('Lanjutkan')
+            ->assertSee(InspectBuyback::getUrl([
+                'transaction' => $transactionId,
+                'item' => 0,
+            ]))
+            ->assertDontSee(VerifyBuyback::getUrl(['transaction' => $transactionId]));
+    }
+
+    public function test_role_permissions_are_grouped_and_saved_from_their_categories(): void
+    {
+        $user = $this->createUser('active');
+        $this->actingAs($user);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(CreateAccessRole::class)
+            ->assertFormFieldExists('permission_groups.dashboard')
+            ->assertFormFieldExists('permission_groups.buyback')
+            ->assertFormFieldExists('permission_groups.master_data')
+            ->assertFormFieldExists('permission_groups.access_management')
+            ->fillForm([
+                'name' => 'Role Kategori Test',
+                'guard_name' => 'web',
+                'status' => 'active',
+                'permission_groups' => [
+                    'dashboard' => ['dashboard.view'],
+                    'buyback' => ['buyback.scan'],
+                    'master_data' => [
+                        'inspection.checklists.manage',
+                        'inspection.recommendations.manage',
+                    ],
+                    'access_management' => [],
+                ],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $role = AccessRole::query()->where('name', 'Role Kategori Test')->firstOrFail();
+        $operator = AccessRole::query()->where('name', 'Operator Buyback')->firstOrFail();
+        $inspector = AccessRole::query()->where('name', 'Pemeriksa QC')->firstOrFail();
+
+        $this->assertTrue($role->hasPermissionTo('dashboard.view'));
+        $this->assertTrue($role->hasPermissionTo('buyback.scan'));
+        $this->assertTrue($role->hasPermissionTo('inspection.checklists.manage'));
+        $this->assertTrue($role->hasPermissionTo('inspection.recommendations.manage'));
+        $this->assertArrayHasKey('buyback.inspect', RoleResource::permissionOptionsForCategory('buyback'));
+        $this->assertArrayHasKey('transactions.view', RoleResource::permissionOptionsForCategory('buyback'));
+        $this->assertArrayHasKey('items.view', RoleResource::permissionOptionsForCategory('buyback'));
+        $this->assertArrayHasKey('inspection.checklists.manage', RoleResource::permissionOptionsForCategory('master_data'));
+        $this->assertArrayHasKey('inspection.recommendations.manage', RoleResource::permissionOptionsForCategory('master_data'));
+        $this->assertFalse($role->hasPermissionTo('buyback.inspect'));
+        $this->assertTrue($operator->hasPermissionTo('buyback.inspect'));
+        $this->assertTrue($inspector->hasPermissionTo('buyback.inspect'));
+        $this->assertFalse($operator->hasPermissionTo('inspection.checklists.manage'));
+        $this->assertFalse($inspector->hasPermissionTo('inspection.checklists.manage'));
+
+        $this->get(RoleResource::getUrl('edit', ['record' => $role]))
+            ->assertOk()
+            ->assertSee('Data Master')
+            ->assertSee('Kelola rekomendasi QC');
+    }
+
+    public function test_role_view_shows_permissions_as_read_only_checkboxes_with_assigned_permissions_checked(): void
+    {
+        $user = $this->createUser('active');
+        AccessPermission::query()->create([
+            'name' => 'legacy.audit',
+            'guard_name' => 'web',
+            'display_name' => 'Izin lama',
+        ]);
+        $role = AccessRole::findOrCreate('Role Detail Test', 'web');
+        $role->syncPermissions([
+            'dashboard.view',
+            'transactions.view',
+            'items.view',
+            'buyback.inspect',
+            'inspection.checklists.manage',
+            'inspection.recommendations.manage',
+            'legacy.audit',
+        ]);
+
+        $this->actingAs($user);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ListRoles::class)
+            ->mountTableAction('view', $role)
+            ->assertTableActionDataSet([
+                'view_permission_groups' => [
+                    'dashboard' => ['dashboard.view'],
+                    'buyback' => ['items.view', 'transactions.view', 'buyback.inspect'],
+                    'master_data' => [
+                        'inspection.checklists.manage',
+                        'inspection.recommendations.manage',
+                    ],
+                    'access_management' => [],
+                    'other' => ['legacy.audit'],
+                ],
+            ])
+            ->assertFormFieldIsDisabled('view_permission_groups.dashboard', 'mountedTableActionForm')
+            ->assertSee('Lihat dashboard')
+            ->assertSee('Lihat transaksi, detail bobot QC, dan receipt buyback')
+            ->assertSee('Lihat barang buyback dan detail bobot QC per barang')
+            ->assertSee('Periksa kondisi dan bobot QC emas')
+            ->assertSee('Kelola rekomendasi QC')
+            ->assertSee('Izin lama')
+            ->assertSee('Selesaikan transaksi buyback');
+    }
+
+    public function test_empty_resource_row_area_has_no_action_or_edit_url(): void
+    {
+        $user = $this->createUser('active');
+        $role = AccessRole::findOrCreate('Role Row Test', 'web');
+
+        $this->actingAs($user);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $roleTable = Livewire::test(ListRoles::class)->instance()->getTable();
+        $userTable = Livewire::test(ListUsers::class)->instance()->getTable();
+
+        $this->assertNull($roleTable->getRecordAction($role));
+        $this->assertNull($roleTable->getRecordUrl($role));
+        $this->assertNull($userTable->getRecordAction($user));
+        $this->assertNull($userTable->getRecordUrl($user));
+    }
+
+    public function test_recent_transactions_widget_rows_have_no_click_action_or_url(): void
+    {
+        $this->createUser('active');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $table = Livewire::test(RecentBuybackTransactions::class)
+            ->instance()
+            ->getTable();
+
+        $transaction = new BuybackTransaction;
+
+        $this->assertNull($table->getRecordAction($transaction));
+        $this->assertNull($table->getRecordUrl($transaction));
+    }
+
+    public function test_weight_discrepancy_widget_only_shows_items_above_the_tolerance(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        app(InspectionChecklistSeeder::class)->run();
+        $checklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        $now = now();
+        $items = [];
+
+        foreach ([
+            ['code' => 'WEIGHT-DIFF-ABOVE', 'qr' => '10.000', 'qc' => '10.011', 'result' => 'fail'],
+            ['code' => 'WEIGHT-DIFF-AT-LIMIT', 'qr' => '10.000', 'qc' => '10.010', 'result' => 'pass'],
+            ['code' => 'WEIGHT-DIFF-BELOW', 'qr' => '10.000', 'qc' => '10.009', 'result' => 'pass'],
+            ['code' => 'WEIGHT-DIFF-NO-QC', 'qr' => '10.000', 'qc' => null, 'result' => null],
+        ] as $testCase) {
+            $itemId = DB::table('buyback_items')->insertGetId([
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $goldTypeId,
+                'identification_method' => 'barcode',
+                'identification_code' => $testCase['code'],
+                'production_code_snapshot' => $testCase['code'],
+                'weight_snapshot' => $testCase['qr'],
+                'item_status' => $testCase['result'] === 'fail' ? 'rejected' : 'approved',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            if ($testCase['qc'] === null) {
+                continue;
+            }
+
+            $inspectionId = DB::table('inspections')->insertGetId([
+                'item_id' => $itemId,
+                'inspected_by' => auth()->id(),
+                'result_status' => $testCase['result'] === 'fail' ? 'rejected' : 'approved',
+                'inspected_at' => $now,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], 'inspection_id');
+            DB::table('inspection_details')->insert([
+                'inspection_id' => $inspectionId,
+                'checklist_id' => $checklistId,
+                'checklist_name_snapshot' => 'Berat Emas',
+                'result' => $testCase['result'],
+                'manual_value' => $testCase['qc'],
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            $items[$testCase['code']] = $itemId;
+        }
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $visibleItems = BuybackItem::query()
+            ->whereIn('item_id', [$items['WEIGHT-DIFF-ABOVE']])
+            ->get();
+        $hiddenItems = BuybackItem::query()
+            ->whereIn('item_id', [
+                $items['WEIGHT-DIFF-AT-LIMIT'],
+                $items['WEIGHT-DIFF-BELOW'],
+            ])
+            ->get();
+
+        Livewire::test(WeightDiscrepancies::class)
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords($visibleItems)
+            ->assertCanNotSeeTableRecords($hiddenItems)
+            ->assertSee('WEIGHT-DIFF-ABOVE')
+            ->assertSee('0,011 g')
+            ->assertSee('Ditolak')
+            ->assertDontSee('WEIGHT-DIFF-NO-QC');
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertSeeInOrder([
+                'Riwayat Transaksi Buyback Terbaru',
+                'Rekap Selisih Berat QR vs QC (di atas 0,010 g)',
+            ])
+            ->assertSee('Rekap Selisih Berat QR vs QC (di atas 0,010 g)')
+            ->assertSee('WEIGHT-DIFF-ABOVE')
+            ->assertDontSee('WEIGHT-DIFF-AT-LIMIT');
+    }
+
+    public function test_dashboard_monitoring_shows_status_counts_and_filters_transactions(): void
+    {
+        $user = $this->createUser('active');
+        $otherUser = $this->createUser('inactive');
+        $now = now();
+        $channelIds = [];
+
+        foreach (['Channel Monitor A', 'Channel Monitor B'] as $channelName) {
+            $channelIds[] = DB::table('channels')->insertGetId([
+                'channel_name' => $channelName,
+                'status' => 'active',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], 'channel_id');
+        }
+
+        $transactionIds = [];
+
+        foreach ([
+            [
+                'transaction_number' => 'BB-MONITOR-001',
+                'channel_id' => $channelIds[0],
+                'created_by' => $user->user_id,
+                'received_date' => '2026-10-25',
+                'transaction_status' => 'received',
+            ],
+            [
+                'transaction_number' => 'BB-MONITOR-002',
+                'channel_id' => $channelIds[1],
+                'created_by' => $otherUser->user_id,
+                'received_date' => '2026-10-15',
+                'transaction_status' => 'completed',
+            ],
+        ] as $transaction) {
+            $transactionIds[] = DB::table('buyback_transactions')->insertGetId([
+                ...$transaction,
+                'letter_number' => $transaction['transaction_number'],
+                'expected_item_count' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], 'transaction_id');
+        }
+
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Gold Monitor',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionIds[0],
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'MONITOR-ITEM-001',
+            'item_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(BuybackStats::class)
+            ->assertSeeInOrder([
+                'Total Transaksi',
+                '2',
+                'Menunggu Verifikasi',
+                '1',
+                'Transaksi Berjalan',
+                '0',
+                'Belum Diperiksa',
+                '1',
+                'Barang Ditolak',
+                '0',
+                'Transaksi Selesai',
+                '1',
+            ]);
+
+        $transactions = BuybackTransaction::query()
+            ->whereIn('transaction_id', $transactionIds)
+            ->get();
+
+        Livewire::test(RecentBuybackTransactions::class)
+            ->assertCanSeeTableRecords($transactions)
+            ->filterTable('channel_id', $channelIds[0])
+            ->assertCanSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[0])])
+            ->assertCanNotSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[1])]);
+
+        Livewire::test(RecentBuybackTransactions::class)
+            ->filterTable('created_by', $user->user_id)
+            ->assertCanSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[0])])
+            ->assertCanNotSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[1])]);
+
+        Livewire::test(RecentBuybackTransactions::class)
+            ->filterTable('received_date', [
+                'from' => '2026-10-20',
+                'until' => '2026-10-30',
+            ])
+            ->assertCanSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[0])])
+            ->assertCanNotSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[1])])
+            ->assertSee('1 belum diperiksa');
+    }
+
+    public function test_stale_transactions_are_flagged_and_can_be_filtered(): void
+    {
+        $user = $this->createUser('active');
+        $now = now();
+        $this->travelTo($now);
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Channel Tertunda',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Gold Tertunda',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        $staleStatusUpdatedAt = $now->copy()->subHours(30);
+        $recentStatusUpdatedAt = $now->copy()->subHours(2);
+        $transactionIds = [];
+
+        foreach ([
+            [
+                'transaction_number' => 'BB-STALE-001',
+                'transaction_status' => 'received',
+                'created_at' => $staleStatusUpdatedAt,
+                'updated_at' => $staleStatusUpdatedAt,
+                'status_updated_at' => $staleStatusUpdatedAt,
+            ],
+            [
+                'transaction_number' => 'BB-STALE-002',
+                'transaction_status' => 'in_progress',
+                'created_at' => $staleStatusUpdatedAt,
+                'updated_at' => $staleStatusUpdatedAt,
+                'status_updated_at' => $staleStatusUpdatedAt,
+            ],
+            [
+                'transaction_number' => 'BB-STALE-003',
+                'transaction_status' => 'completed',
+                'created_at' => $staleStatusUpdatedAt,
+                'updated_at' => $staleStatusUpdatedAt,
+                'status_updated_at' => $staleStatusUpdatedAt,
+            ],
+            [
+                'transaction_number' => 'BB-STALE-004',
+                'transaction_status' => 'in_progress',
+                'created_at' => $staleStatusUpdatedAt,
+                'updated_at' => $recentStatusUpdatedAt,
+                'status_updated_at' => $recentStatusUpdatedAt,
+            ],
+            [
+                'transaction_number' => 'BB-STALE-005',
+                'transaction_status' => 'received',
+                'created_at' => $staleStatusUpdatedAt,
+                'updated_at' => $now->copy()->subHours(24),
+                'status_updated_at' => $now->copy()->subHours(24),
+            ],
+        ] as $transaction) {
+            $transactionIds[] = DB::table('buyback_transactions')->insertGetId([
+                ...$transaction,
+                'channel_id' => $channelId,
+                'created_by' => $user->user_id,
+                'received_date' => $now->toDateString(),
+                'letter_number' => $transaction['transaction_number'],
+                'expected_item_count' => 1,
+            ], 'transaction_id');
+        }
+
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionIds[1],
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'STALE-ITEM-RECENT-ACTIVITY',
+            'item_status' => 'pending',
+            'created_at' => $staleStatusUpdatedAt,
+            'updated_at' => $now->copy()->subMinutes(30),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $transactions = BuybackTransaction::query()
+            ->whereIn('transaction_id', $transactionIds)
+            ->get();
+
+        $this->actingAs($user);
+
+        $this->assertSame(2, BuybackTransaction::stale()->count());
+
+        Livewire::test(BuybackStats::class)
+            ->assertSeeInOrder(['Transaksi Tertunda', '2']);
+
+        Livewire::test(RecentBuybackTransactions::class)
+            ->assertSee('BB-STALE-001')
+            ->assertSee('BB-STALE-002')
+            ->assertSee('BB-STALE-004')
+            ->assertSee('BB-STALE-005')
+            ->assertSee('Tertunda (>24 jam)')
+            ->filterTable('stale', true)
+            ->assertCountTableRecords(2)
+            ->assertSee('BB-STALE-001')
+            ->assertSee('BB-STALE-002')
+            ->assertDontSee('BB-STALE-003')
+            ->assertDontSee('BB-STALE-004')
+            ->assertDontSee('BB-STALE-005');
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->assertSee('BB-STALE-001')
+            ->assertSee('BB-STALE-002')
+            ->assertSee('BB-STALE-003')
+            ->assertSee('Tertunda (>24 jam)')
+            ->filterTable('stale', true)
+            ->assertCountTableRecords(2)
+            ->assertSee('BB-STALE-001')
+            ->assertSee('BB-STALE-002')
+            ->assertDontSee('BB-STALE-003')
+            ->assertDontSee('BB-STALE-004')
+            ->assertDontSee('BB-STALE-005');
+    }
+
+    public function test_transaction_stage_timestamp_only_changes_when_status_changes(): void
+    {
+        $user = $this->createUser('active');
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Channel Timestamp',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'channel_id');
+        $transaction = BuybackTransaction::query()->create([
+            'transaction_number' => 'BB-STAGE-TIMESTAMP',
+            'channel_id' => $channelId,
+            'created_by' => $user->user_id,
+            'received_date' => now()->toDateString(),
+            'letter_number' => 'SURAT-001',
+            'expected_item_count' => 1,
+            'transaction_status' => 'received',
+        ]);
+        $initialStageTimestamp = $transaction->status_updated_at;
+
+        $transaction->update(['letter_number' => 'SURAT-UPDATED']);
+
+        $this->assertTrue($transaction->fresh()->status_updated_at->equalTo($initialStageTimestamp));
+
+        $this->travelTo($initialStageTimestamp->copy()->addSeconds(2));
+        $transaction->update(['transaction_status' => 'in_progress']);
+
+        $this->assertTrue($transaction->fresh()->status_updated_at->greaterThan($initialStageTimestamp));
+    }
+
+    public function test_recent_transaction_details_link_opens_a_full_transaction_details_page(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update([
+                'transaction_number' => 'BB-DETAIL-001',
+                'letter_number' => 'SURAT-DETAIL-001',
+            ]);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'ITEM-DETAIL-001',
+            'production_code_snapshot' => 'PROD-DETAIL-001',
+            'ema_code_snapshot' => 'EMA-DETAIL-001',
+            'weight_snapshot' => '10.500',
+            'item_status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $inspectionId = DB::table('inspections')->insertGetId([
+            'item_id' => $itemId,
+            'inspected_by' => auth()->id(),
+            'result_status' => 'approved',
+            'inspected_at' => '2026-12-01 14:18:00',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'inspection_id');
+        $checklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Berat Emas',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspectionId,
+            'checklist_id' => $checklistId,
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'measured',
+            'manual_value' => '9.875',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $detailsUrl = BuybackTransactionDetails::getUrl(['record' => $transactionId]);
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertSee($detailsUrl, false);
+
+        $this->get('/admin/buyback-transactions')
+            ->assertOk()
+            ->assertSee('Lihat detail')
+            ->assertSee($detailsUrl, false);
+
+        $this->get($detailsUrl)
+            ->assertOk()
+            ->assertSee('Ringkasan transaksi dan seluruh barang yang tercatat.')
+            ->assertSee('Pilih Printer')
+            ->assertSee('fi-size-sm', false)
+            ->assertSee(route('buyback.transactions.receipt.device', [
+                'transaction' => $transactionId,
+            ]), false)
+            ->assertDontSee('Kelola / Setting MPDM')
+            ->assertDontSee('Master Data Printer (MPDM)')
+            ->assertSee('Kembali ke daftar transaksi')
+            ->assertSee('/admin/buyback-transactions', false)
+            ->assertSee('Channel')
+            ->assertSee('BB-DETAIL-001')
+            ->assertSee('SURAT-DETAIL-001')
+            ->assertSee('Rincian barang')
+            ->assertSeeInOrder([
+                '<th>Barang / identitas</th>',
+                '<th>Jenis emas</th>',
+                '<th>Berat QR / QC</th>',
+                '<th>Status</th>',
+                '<th>Hasil bobot QC</th>',
+                '<th>Rekomendasi bobot</th>',
+            ], false)
+            ->assertSee('ITEM-DETAIL-001')
+            ->assertSee('PROD-DETAIL-001')
+            ->assertSee('EMA-DETAIL-001')
+            ->assertSee('<span class="buyback-detail-recommendation">-</span>', false)
+            ->assertSee('01 Dec 2026 14.18')
+            ->assertSee('<span>10,5 g</span>', false)
+            ->assertSee('<small>QC: 9,875 g</small>', false)
+            ->assertDontSee('Kadar')
+            ->assertSee('Lolos')
+            ->assertSee('Berat Emas')
+            ->assertSee('9.875 g');
+    }
+
+    public function test_transaction_details_show_active_qc_recommendation_or_dash_when_unavailable(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $now = now();
+        $matchedItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'ITEM-QC-RECOMMENDATION-MATCH',
+            'item_status' => 'approved',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $unmatchedItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'ITEM-QC-RECOMMENDATION-UNMATCHED',
+            'item_status' => 'approved',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'ITEM-QC-RECOMMENDATION-EMPTY',
+            'item_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        DB::table('inspections')->insert([
+            [
+                'item_id' => $matchedItemId,
+                'inspected_by' => auth()->id(),
+                'result_status' => 'approved',
+                'recommendation_score' => '85.00',
+                'inspected_at' => $now,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'item_id' => $unmatchedItemId,
+                'inspected_by' => auth()->id(),
+                'result_status' => 'approved',
+                'recommendation_score' => '50.00',
+                'inspected_at' => $now,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+        ]);
+        InspectionRecommendation::query()->create([
+            'minimum_score' => '80.00',
+            'maximum_score' => '90.00',
+            'recommendation_text' => 'Rekomendasi aktif untuk skor 85.',
+            'is_active' => true,
+        ]);
+        InspectionRecommendation::query()->create([
+            'minimum_score' => '0.00',
+            'maximum_score' => '100.00',
+            'recommendation_text' => 'Rekomendasi nonaktif tidak ditampilkan.',
+            'is_active' => false,
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk()
+            ->assertSee('<th>Rekomendasi bobot</th>', false)
+            ->assertSee('<span class="buyback-detail-recommendation">Rekomendasi aktif untuk skor 85.</span>', false)
+            ->assertSee('<span class="buyback-detail-recommendation">-</span>', false)
+            ->assertDontSee('Rekomendasi nonaktif tidak ditampilkan.');
+    }
+
+    public function test_buyback_transactions_are_sorted_by_received_date_then_newest_id_by_default(): void
+    {
+        [$olderTransactionId] = $this->createScannerTransaction();
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $olderTransactionId)
+            ->update([
+                'transaction_number' => 'BB-00121',
+                'received_date' => '2026-10-19',
+            ]);
+        $now = now();
+        $channelId = DB::table('buyback_transactions')
+            ->where('transaction_id', $olderTransactionId)
+            ->value('channel_id');
+
+        foreach ([
+            ['BB-00122', '2026-10-20'],
+            ['BB-00123', '2026-10-20'],
+        ] as [$transactionNumber, $receivedDate]) {
+            DB::table('buyback_transactions')->insert([
+                'transaction_number' => $transactionNumber,
+                'channel_id' => $channelId,
+                'created_by' => null,
+                'received_date' => $receivedDate,
+                'letter_number' => "SURAT-{$transactionNumber}",
+                'expected_item_count' => 0,
+                'transaction_status' => 'received',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get('/admin/buyback-transactions')
+            ->assertOk()
+            ->assertSeeInOrder(['BB-00123', 'BB-00122', 'BB-00121']);
+    }
+
+    public function test_transaction_details_trim_trailing_zeroes_from_qr_and_qc_weights(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $now = now();
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'ITEM-WEIGHT-001',
+            'weight_snapshot' => '5.000',
+            'item_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'item_id');
+        $inspectionId = DB::table('inspections')->insertGetId([
+            'item_id' => $itemId,
+            'inspected_by' => auth()->id(),
+            'result_status' => 'approved',
+            'inspected_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'inspection_id');
+        $checklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Berat Emas',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'checklist_id');
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspectionId,
+            'checklist_id' => $checklistId,
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'measured',
+            'manual_value' => '5.000',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk()
+            ->assertSee('<span>5 g</span>', false)
+            ->assertSee('<small>QC: 5 g</small>', false)
+            ->assertDontSee('5,000 g');
+    }
+
+    public function test_transaction_details_show_weight_totals_per_gold_type_and_overall(): void
+    {
+        [$transactionId, , , $mintedTypeId] = $this->createScannerTransaction(withProduct: true);
+        app(GoldTypeSeeder::class)->run();
+
+        $microTypeId = (int) DB::table('gold_types')
+            ->whereRaw('LOWER(type_name) = ?', ['micro minted'])
+            ->value('gold_type_id');
+        $kilobarTypeId = (int) DB::table('gold_types')
+            ->whereRaw('LOWER(type_name) = ?', ['kilobar'])
+            ->value('gold_type_id');
+        $now = now();
+
+        DB::table('buyback_items')->insert([
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $microTypeId,
+                'identification_method' => 'qr_link',
+                'identification_code' => 'TOTAL-MICRO-001',
+                'weight_snapshot' => '0.200',
+                'item_status' => 'approved',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $mintedTypeId,
+                'identification_method' => 'qr_link',
+                'identification_code' => 'TOTAL-SMALL-001',
+                'weight_snapshot' => '10.500',
+                'item_status' => 'approved',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+        ]);
+        $goldbarItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $kilobarTypeId,
+            'identification_method' => 'manual',
+            'identification_code' => 'TOTAL-GOLDBAR-001',
+            'ema_code_snapshot' => 'EMA-TOTAL-001',
+            'item_status' => 'approved',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'item_id');
+        $inspectionId = DB::table('inspections')->insertGetId([
+            'item_id' => $goldbarItemId,
+            'inspected_by' => auth()->id(),
+            'result_status' => 'approved',
+            'inspected_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'inspection_id');
+        $weightChecklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $kilobarTypeId,
+            'checklist_name' => 'Berat Emas',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'checklist_id');
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspectionId,
+            'checklist_id' => $weightChecklistId,
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'measured',
+            'manual_value' => '250.000',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $detailsUrl = BuybackTransactionDetails::getUrl(['record' => $transactionId]);
+
+        $this->get($detailsUrl)
+            ->assertOk()
+            ->assertSee('Rincian barang')
+            ->assertDontSee('<th>Keaslian</th>', false)
+            ->assertDontSee('<td>Minted</td>', false)
+            ->assertSee('Jumlah total per jenis emas')
+            ->assertSee('Micro Goldbar')
+            ->assertSee('Small Goldbar')
+            ->assertSee('Goldbar')
+            ->assertSee('<strong>EMA-TOTAL-001</strong>', false)
+            ->assertDontSee('TOTAL-GOLDBAR-001')
+            ->assertSee('0,2 g')
+            ->assertSee('10,5 g')
+            ->assertSee('250 g')
+            ->assertSee('Total keseluruhan')
+            ->assertSee('260,7 g');
+    }
+
+    public function test_printer_management_api_is_removed_and_receipt_printing_remains_available(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        $role = AccessRole::findOrCreate('Transaction Viewer Test', 'web');
+        $role->syncPermissions(['transactions.view']);
+        auth()->user()->syncRoles($role);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->getJson('/admin/mpdm/printers')->assertNotFound();
+        $this->postJson('/admin/mpdm/printers', [])->assertNotFound();
+        $this->putJson('/admin/mpdm/printers/1', [])->assertNotFound();
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk();
+        $this->get(route('buyback.transactions.receipt.device', [
+            'transaction' => $transactionId,
+        ]))->assertOk();
+    }
+
+    public function test_buyback_document_uses_a4_layout_and_transaction_data(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update([
+                'transaction_number' => 'BB-RECEIPT-001',
+                'expected_item_count' => 1,
+            ]);
+        $this->get(route('buyback.transactions.receipt.device', [
+            'transaction' => $transactionId,
+        ]))
+            ->assertOk()
+            ->assertSee('size: A4 portrait', false)
+            ->assertSee('Dokumen Transaksi Buyback')
+            ->assertDontSee('class="items-table"', false)
+            ->assertDontSee('NOTA BUYBACK');
+
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'RECEIPT-ITEM-001',
+            'production_code_snapshot' => 'PROD-RECEIPT-001',
+            'sku_snapshot' => 'SKU-RECEIPT-001',
+            'weight_snapshot' => '12.500',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $kilobarTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Kilobar',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $kilobarTypeId,
+            'identification_method' => 'manual',
+            'identification_code' => 'KILOBAR-RECEIPT-INTERNAL',
+            'ema_code_snapshot' => 'EMA-RECEIPT-001',
+            'item_status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'item_id');
+        $kilobarItemId = (int) DB::table('buyback_items')
+            ->where('transaction_id', $transactionId)
+            ->where('ema_code_snapshot', 'EMA-RECEIPT-001')
+            ->value('item_id');
+        $inspectionId = DB::table('inspections')->insertGetId([
+            'item_id' => $kilobarItemId,
+            'inspected_by' => auth()->id(),
+            'result_status' => 'approved',
+            'inspected_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'inspection_id');
+        $weightChecklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $kilobarTypeId,
+            'checklist_name' => 'Berat Emas',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspectionId,
+            'checklist_id' => $weightChecklistId,
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'measured',
+            'manual_value' => '1000.000',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $printer = Printer::query()->create([
+            'name' => 'Printer Kasir',
+            'connection_type' => 'usb',
+            'paper_width' => '58mm',
+            'driver_type' => 'pdf',
+            'is_default' => true,
+            'status' => 'active',
+        ]);
+
+        $this->get(route('buyback.transactions.receipt', [
+            'transaction' => $transactionId,
+            'printer' => $printer->getKey(),
+        ]))
+            ->assertOk()
+            ->assertSee('BB-RECEIPT-001')
+            ->assertSeeInOrder([
+                '<span>No. Surat</span>',
+                '<span>Tanggal</span>',
+                '<span>Channel</span>',
+                '<span>Pelaksana</span>',
+            ], false)
+            ->assertSee('<span>Channel</span><strong>BSI</strong>', false)
+            ->assertSee('<span>No. Surat</span><strong>BSI/BB/SCAN-001</strong>', false)
+            ->assertSee('<span>Pemeriksa</span>', false)
+            ->assertSee('Panel Test User')
+            ->assertSeeInOrder([
+                '<span> Mengetahui</span>',
+                '<div class="document-signature-line"></div>',
+                '<span>Pemeriksa</span>',
+                '<strong>Panel Test User</strong>',
+            ], false)
+            ->assertSee('class="document-signature-line"', false)
+            ->assertSee('PROD-RECEIPT-001')
+            ->assertSee('max-width: 210mm;', false)
+            ->assertSee('padding: 14mm;', false)
+            ->assertSee('.document-closing {', false)
+            ->assertSee('break-inside: avoid;', false)
+            ->assertSee('<section class="document-closing" aria-label="Ringkasan dan pengesahan transaksi">', false)
+            ->assertSee('padding: 9px 7px;', false)
+            ->assertDontSee('padding: 4px 5px;', false)
+            ->assertSee('.document-meta {', false)
+            ->assertSee('margin: 12px 0 16px;', false)
+            ->assertSee('.document-item-results {', false)
+            ->assertSee('grid-template-columns: minmax(0, 1fr);', false)
+            ->assertSeeInOrder([
+                '@media (max-width: 760px)',
+                '@media print',
+                '.document-item-results {',
+                'grid-template-columns: minmax(0, 1fr);',
+            ], false)
+            ->assertSee('<table class="items-table document-item-result-table">', false)
+            ->assertSeeInOrder([
+                '<h2 class="document-section-title">Barang Lolos</h2>',
+                '<th>No.</th>',
+                '<th>SKU</th>',
+                '<th>Barang</th>',
+                '<th>Berat QC</th>',
+                '<th>Hasil bobot QC</th>',
+                '<th>Rekomendasi</th>',
+                '<strong class="item-code">EMA-RECEIPT-001</strong>',
+                '<h2 class="document-section-title">Barang Tidak Lolos</h2>',
+                '<th>No.</th>',
+                '<th>SKU</th>',
+                '<th>Barang</th>',
+                '<th>Berat QC</th>',
+                '<th>Hasil bobot QC</th>',
+                '<th>Rekomendasi</th>',
+                '<td rowspan="1">1</td>',
+                '<td rowspan="1">SKU-RECEIPT-001</td>',
+                '<strong class="item-code">PROD-RECEIPT-001</strong>',
+                'Belum diperiksa',
+                '<h2 class="document-section-title">Total Barang</h2>',
+            ], false)
+            ->assertDontSee('<h2 class="document-section-title">Daftar Barang</h2>', false)
+            ->assertSee('<h2 class="document-section-title">Total Barang</h2>', false)
+            ->assertDontSee('Daftar Micro/Small Goldbar')
+            ->assertDontSee('Daftar Goldbar')
+            ->assertSee('<th>Jenis Emas</th>', false)
+            ->assertSee('<th>SKU</th>', false)
+            ->assertSee('<th>Jumlah</th>', false)
+            ->assertSee('<th>Berat Terdaftar Pada Sistem</th>', false)
+            ->assertSee('<th>Berat Hasil Pemeriksaan</th>', false)
+            ->assertSee('<td>Small Goldbar</td>', false)
+            ->assertSee('<td>Goldbar</td>', false)
+            ->assertSee('<th>Total keseluruhan</th>', false)
+            ->assertSeeInOrder([
+                '<td>Small Goldbar</td>',
+                '<td>1</td>',
+                '<td>12,5 g</td>',
+                '<td>—</td>',
+                '<td>Goldbar</td>',
+                '<td>1</td>',
+                '<td>—</td>',
+                '<td>1.000 g</td>',
+                '<th>Total keseluruhan</th>',
+                '<th>2</th>',
+                '<th>12,5 g</th>',
+                '<th>1.000 g</th>',
+            ], false)
+            ->assertDontSee('Total Micro/Small Goldbar:')
+            ->assertDontSee('Total Goldbar:')
+            ->assertDontSee('KILOBAR-RECEIPT-INTERNAL')
+            ->assertDontSee('1.000,000 g')
+            ->assertSee('12,5 g')
+            ->assertDontSee('Kadar')
+            ->assertSee('size: A4 portrait', false);
+
+        $printer->update(['status' => 'inactive']);
+
+        $this->get(route('buyback.transactions.receipt', [
+            'transaction' => $transactionId,
+            'printer' => $printer->getKey(),
+        ]))->assertNotFound();
+    }
+
+    public function test_buyback_receipt_shows_saved_qc_recommendation_score_for_approved_items(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $now = now();
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'RECEIPT-WEIGHT-SCORE',
+            'item_status' => 'approved',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'item_id');
+        DB::table('inspections')->insert([
+            'item_id' => $itemId,
+            'inspected_by' => auth()->id(),
+            'result_status' => 'approved',
+            'recommendation_score' => '73.50',
+            'inspected_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $rejectedItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'RECEIPT-REJECTED-WEIGHT-SCORE',
+            'item_status' => 'rejected',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'item_id');
+        $unmatchedItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'RECEIPT-UNMATCHED-WEIGHT-SCORE',
+            'item_status' => 'rejected',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'item_id');
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'RECEIPT-EMPTY-WEIGHT-SCORE',
+            'item_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        DB::table('inspections')->insert([
+            'item_id' => $rejectedItemId,
+            'inspected_by' => auth()->id(),
+            'result_status' => 'rejected',
+            'recommendation_score' => '0.00',
+            'inspected_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        DB::table('inspections')->insert([
+            'item_id' => $unmatchedItemId,
+            'inspected_by' => auth()->id(),
+            'result_status' => 'rejected',
+            'recommendation_score' => '50.00',
+            'inspected_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        InspectionRecommendation::query()->create([
+            'minimum_score' => '70.00',
+            'maximum_score' => '75.00',
+            'recommendation_text' => 'Rekomendasi untuk bobot lolos.',
+            'is_active' => true,
+        ]);
+        InspectionRecommendation::query()->create([
+            'minimum_score' => '0.00',
+            'maximum_score' => '0.00',
+            'recommendation_text' => 'Rekomendasi untuk bobot nol.',
+            'is_active' => true,
+        ]);
+        InspectionRecommendation::query()->create([
+            'minimum_score' => '0.00',
+            'maximum_score' => '100.00',
+            'recommendation_text' => 'Rekomendasi nonaktif tidak ditampilkan.',
+            'is_active' => false,
+        ]);
+
+        $this->get(route('buyback.transactions.receipt.device', [
+            'transaction' => $transactionId,
+        ]))
+            ->assertOk()
+            ->assertSee('<th>Hasil bobot QC</th>', false)
+            ->assertSee('<th>Rekomendasi</th>', false)
+            ->assertSee('<td>73,50 / 100</td>', false)
+            ->assertSee('<td>0,00 / 100</td>', false)
+            ->assertSee('<td>-</td>', false)
+            ->assertSee('Rekomendasi untuk bobot lolos.')
+            ->assertSee('Rekomendasi untuk bobot nol.')
+            ->assertDontSee('Rekomendasi nonaktif tidak ditampilkan.');
+    }
+
+    public function test_transaction_document_groups_items_with_the_same_sku_and_numbers_each_sku_once(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $now = now();
+
+        foreach (['PROD-SKU-ITEM-001', 'PROD-SKU-ITEM-002'] as $productionCode) {
+            DB::table('buyback_items')->insert([
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $goldTypeId,
+                'identification_method' => 'qr_link',
+                'identification_code' => $productionCode,
+                'production_code_snapshot' => $productionCode,
+                'sku_snapshot' => 'SKU-SHARED-001',
+                'weight_snapshot' => '0.250',
+                'item_status' => 'pending',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        $html = $this->get(route('buyback.transactions.receipt.device', [
+            'transaction' => $transactionId,
+        ]))
+            ->assertOk()
+            ->assertSeeInOrder([
+                'Barang Lolos',
+                'Belum ada barang yang lolos.',
+                'Barang Tidak Lolos',
+                '<td rowspan="2">1</td>',
+                '<td rowspan="2">',
+                'SKU-SHARED-001',
+                'PROD-SKU-ITEM-001',
+                'PROD-SKU-ITEM-002',
+                'Belum diperiksa',
+                'Total Barang',
+            ], false)
+            ->getContent();
+
+        $this->assertSame(1, substr_count($html, '<td rowspan="2">1</td>'));
+        $this->assertSame(1, substr_count($html, 'SKU-SHARED-001'));
+        $this->assertStringNotContainsString('Daftar Barang', $html);
+        $this->assertSame(2, substr_count($html, '<th>No.</th>'));
+        $this->assertStringNotContainsString('2 barang', $html);
+    }
+
+    public function test_buyback_document_hides_qr_weight_column_for_kilobar_only_transactions(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        $now = now();
+        $kilobarTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Kilobar',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $kilobarTypeId,
+            'identification_method' => 'manual',
+            'identification_code' => 'KILOBAR-ONLY-INTERNAL',
+            'ema_code_snapshot' => 'EMA-KILOBAR-ONLY',
+            'item_status' => 'approved',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $this->get(route('buyback.transactions.receipt.device', [
+            'transaction' => $transactionId,
+        ]))
+            ->assertOk()
+            ->assertDontSee('<th>Berat pada Data Produk</th>', false)
+            ->assertSee('Barang Tidak Lolos')
+            ->assertDontSee('Daftar Goldbar')
+            ->assertDontSee('Daftar Barang')
+            ->assertSeeInOrder([
+                '<h2 class="document-section-title">Barang Lolos</h2>',
+                '<td colspan="6" class="document-empty-cell">Belum ada barang yang lolos.</td>',
+                '<h2 class="document-section-title">Barang Tidak Lolos</h2>',
+                '<strong class="item-code">EMA-KILOBAR-ONLY</strong>',
+                'Goldbar',
+                'Belum diperiksa',
+                '<td>—</td>',
+                '<th>Total keseluruhan</th>',
+                '<th>1</th>',
+                '<th>—</th>',
+            ], false);
+    }
+
+    public function test_buyback_document_shows_no_inspection_weight_for_micro_goldbar(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        $goldTypeIds = $this->createSupportedReceptionGoldTypes();
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeIds['micro minted'],
+            'identification_method' => 'barcode',
+            'identification_code' => 'MICRO-QC-WEIGHT-001',
+            'sku_snapshot' => 'SKU-MICRO-QC-001',
+            'weight_snapshot' => '0.250',
+            'item_status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'item_id');
+        $inspectionId = DB::table('inspections')->insertGetId([
+            'item_id' => $itemId,
+            'inspected_by' => auth()->id(),
+            'result_status' => 'approved',
+            'inspected_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'inspection_id');
+        $checklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeIds['micro minted'],
+            'checklist_name' => 'Berat Emas',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspectionId,
+            'checklist_id' => $checklistId,
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'measured',
+            'manual_value' => '0.200',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->get(route('buyback.transactions.receipt.device', [
+            'transaction' => $transactionId,
+        ]))
+            ->assertOk()
+            ->assertSee(
+                '<td colspan="6" class="document-empty-cell">Tidak ada barang yang ditolak atau menunggu pemeriksaan.</td>',
+                false,
+            )
+            ->assertSeeInOrder([
+                '<td>Micro Goldbar</td>',
+                '<td>1</td>',
+                '<td>0,25 g</td>',
+                '<td>—</td>',
+            ], false);
+    }
+
+    public function test_permission_seeder_preserves_legacy_printer_management_permission_and_assignment(): void
+    {
+        $this->createUser('active');
+        $permission = AccessPermission::query()->create([
+            'name' => 'printers.manage',
+            'guard_name' => 'web',
+            'display_name' => 'Kelola konfigurasi printer',
+        ]);
+        $role = AccessRole::findOrCreate('Legacy Printer Manager', 'web');
+        $role->permissions()->attach($permission);
+
+        app(PermissionRoleSeeder::class)->run();
+
+        $this->assertDatabaseHas('access_permissions', [
+            'name' => 'printers.manage',
+            'guard_name' => 'web',
+        ]);
+        $this->assertTrue($role->fresh()->permissions()->whereKey($permission->getKey())->exists());
+    }
+
+    public function test_user_without_transaction_detail_permission_is_forbidden_from_the_details_page(): void
+    {
+        $user = $this->createUser('active');
+        [$transactionId] = $this->createScannerTransaction();
+        $user->syncRoles(AccessRole::findOrCreate('No Transaction Detail Access', 'web'));
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($user)
+            ->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertForbidden();
+    }
+
+    public function test_buyback_item_view_opens_a_standalone_item_details_page(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $role = AccessRole::findOrCreate('Buyback Item Viewer Test', 'web');
+        $role->syncPermissions(['items.view']);
+        auth()->user()->syncRoles($role);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'ITEM-VIEW-001',
+            'production_code_snapshot' => 'PROD-VIEW-001',
+            'ema_code_snapshot' => 'EMA-VIEW-001',
+            'weight_snapshot' => '5.000',
+            'authenticity_snapshot' => 'Minted',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'item_id');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $detailsUrl = BuybackItemDetails::getUrl(['record' => $itemId]);
+
+        $this->get('/admin/buyback-items')
+            ->assertOk()
+            ->assertDontSee('New buyback item')
+            ->assertSee('Lihat detail')
+            ->assertSee('5 g')
+            ->assertSee($detailsUrl, false);
+
+        $this->get('/admin/buyback-items/create')
+            ->assertNotFound();
+
+        $this->get($detailsUrl)
+            ->assertOk()
+            ->assertSee('Detail Barang Buyback')
+            ->assertSee('Kembali ke daftar barang')
+            ->assertSee('/admin/buyback-items', false)
+            ->assertSee('ITEM-VIEW-001')
+            ->assertSee('BB-20261019-SCAN-001')
+            ->assertSee('Small Goldbar')
+            ->assertSee('PROD-VIEW-001')
+            ->assertSee('EMA-VIEW-001')
+            ->assertSee('5 g')
+            ->assertDontSee('Kadar')
+            ->assertSee('Belum diperiksa')
+            ->assertSee('Barang ini belum memiliki hasil pemeriksaan QC.');
+
+    }
+
+    public function test_user_without_buyback_item_permission_is_forbidden_from_item_details_page(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'manual',
+            'identification_code' => 'ITEM-FORBIDDEN-001',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'item_id');
+        $user = $this->createUser('restricted');
+        $user->syncRoles(AccessRole::findOrCreate('No Buyback Item Access', 'web'));
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($user)
+            ->get(BuybackItemDetails::getUrl(['record' => $itemId]))
+            ->assertForbidden();
+    }
+
+    public function test_buyback_item_list_shows_ema_code_for_kilobar_items(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        $now = now();
+        $kilobarTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Kilobar',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $kilobarTypeId,
+            'identification_method' => 'manual',
+            'identification_code' => 'KILOBAR-INTERNAL-001',
+            'ema_code_snapshot' => 'EMA-123456',
+            'item_status' => 'approved',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get('/admin/buyback-items')
+            ->assertOk()
+            ->assertSee('EMA-123456')
+            ->assertDontSee('KILOBAR-INTERNAL-001');
+    }
+
+    public function test_editing_a_role_preserves_permissions_the_editor_cannot_manage(): void
+    {
+        $user = $this->createUser('active');
+        $editorRole = AccessRole::findOrCreate('Role Editor Test', 'web');
+        $editorRole->syncPermissions(['dashboard.view', 'roles.view', 'roles.update']);
+        $user->syncRoles($editorRole);
+
+        $targetRole = AccessRole::findOrCreate('Role Target Test', 'web');
+        $targetRole->syncPermissions([
+            'dashboard.view',
+            'buyback.scan',
+            'inspection.recommendations.manage',
+        ]);
+
+        $this->actingAs($user);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(RoleResource::getUrl('edit', ['record' => $targetRole]))
+            ->assertOk()
+            ->assertSee('Dashboard')
+            ->assertSee('Manajemen Akses')
+            ->assertDontSee('Pemeriksaan QC')
+            ->assertDontSee('inspections.view');
+
+        $selectedNames = RoleResource::selectedPermissionNames([
+            'buyback' => ['buyback.scan'],
+        ]);
+        $this->assertSame([], $selectedNames);
+
+        RoleResource::syncSelectedPermissions($targetRole, $selectedNames);
+
+        $this->assertFalse($targetRole->hasPermissionTo('dashboard.view'));
+        $this->assertTrue($targetRole->hasPermissionTo('buyback.scan'));
+        $this->assertTrue($targetRole->hasPermissionTo('inspection.recommendations.manage'));
+    }
+
+    public function test_inactive_role_does_not_grant_permissions_alongside_an_active_role(): void
+    {
+        $user = $this->createUser('active');
+        $user->syncRoles(['Operator Buyback', 'Administrator']);
+        AccessRole::query()
+            ->where('name', 'Administrator')
+            ->update(['status' => 'inactive']);
+        $user->refresh();
+
+        $this->assertTrue($user->can('buyback.receive'));
+        $this->assertFalse($user->can('users.view'));
+    }
+
+    public function test_user_can_log_in_with_email_and_password(): void
+    {
+        $user = $this->createUser('active');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(Login::class)
+            ->fillForm([
+                'email' => $user->email,
+                'password' => 'test-password',
+            ])
+            ->call('authenticate')
+            ->assertRedirect('/admin');
+    }
+
+    public function test_inactive_user_cannot_log_in_to_the_panel(): void
+    {
+        $user = $this->createUser('inactive');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(Login::class)
+            ->fillForm([
+                'email' => $user->email,
+                'password' => 'test-password',
+            ])
+            ->call('authenticate')
+            ->assertHasFormErrors(['email']);
+
+        $this->assertGuest();
+    }
+
+    public function test_user_cannot_log_in_when_their_department_is_inactive(): void
+    {
+        $user = $this->createUser('active');
+        $user->department()->update(['status' => 'inactive']);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(Login::class)
+            ->fillForm([
+                'email' => $user->email,
+                'password' => 'test-password',
+            ])
+            ->call('authenticate')
+            ->assertHasFormErrors(['email']);
+
+        $this->assertGuest();
+    }
+
+    public function test_initial_admin_command_creates_user_department_and_role_with_hashed_password(): void
+    {
+        $this->artisan('app:create-initial-admin-user')
+            ->expectsQuestion('Nama lengkap', 'Admin Pertama')
+            ->expectsQuestion('Email', 'admin@example.test')
+            ->expectsQuestion('Nama departemen', 'Operasional')
+            ->expectsQuestion('Password admin (minimal 12 karakter)', 'strong-password-123')
+            ->expectsQuestion('Ulangi password admin', 'strong-password-123')
+            ->expectsOutput('Administrator awal berhasil dibuat. Silakan masuk melalui /admin/login.')
+            ->assertExitCode(0);
+
+        $user = User::query()->where('email', 'admin@example.test')->firstOrFail();
+
+        $this->assertSame('Admin Pertama', $user->full_name);
+        $this->assertSame('Operasional', $user->department->department_name);
+        $this->assertSame('Administrator', $user->role->role_name);
+        $this->assertTrue(Hash::check('strong-password-123', $user->password_hash));
+        $this->assertTrue($user->hasRole('Administrator'));
+        $this->assertTrue($user->can('buyback.complete'));
+    }
+
+    public function test_initial_admin_command_refuses_to_create_another_admin(): void
+    {
+        $this->createUser('active');
+
+        $this->artisan('app:create-initial-admin-user')
+            ->expectsOutput('Administrator awal hanya dapat dibuat saat belum ada pengguna.')
+            ->assertExitCode(1);
+
+        $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_home_page_redirects_to_the_admin_dashboard(): void
+    {
+        $this->get('/')
+            ->assertRedirectToRoute('filament.admin.pages.dashboard');
+    }
+
+    public function test_dashboard_shows_buyback_overview_to_an_active_user(): void
+    {
+        $user = $this->createUser('active');
+        $this->actingAs($user);
+        $this->createTransactionWithApprovedAndPendingItems($user);
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertSee('Dashboard Buyback')
+            ->assertSee('fi-dashboard-page')
+            ->assertSee('Total Transaksi')
+            ->assertSee('Total Barang Terverifikasi')
+            ->assertSee('Barang Ditolak')
+            ->assertSee('Transaksi Berjalan')
+            ->assertDontSee('Tren Transaksi Buyback Bulanan')
+            ->assertSee('Riwayat Transaksi Buyback Terbaru')
+            ->assertSee('BB-20261015-001')
+            ->assertSee('Selesai · 1 ditolak')
+            ->assertDontSee('Ringkasan QC');
+    }
+
+    public function test_panel_resource_pages_redirect_guests_to_login(): void
+    {
+        $this->get('/admin/buyback-transactions')->assertRedirect('/admin/login');
+    }
+
+    public function test_reception_form_matches_the_first_workflow_step(): void
+    {
+        $this->signIn();
+        $supportedTypeIds = $this->createSupportedReceptionGoldTypes();
+
+        $this->get('/admin/informasi-penerimaan')
+            ->assertOk()
+            ->assertSee('Informasi penerimaan')
+            ->assertSee('Verifikasi buyback')
+            ->assertSee('Penyelesaian')
+            ->assertDontSee('Pemeriksaan emas')
+            ->assertSee('Channel penerimaan')
+            ->assertSee('Tanggal penerimaan')
+            ->assertSee('Nomor surat')
+            ->assertSee('Jumlah barang per tipe')
+            ->assertSeeInOrder(['Tipe barang', 'Jumlah barang'])
+            ->assertSee('Jumlah barang')
+            ->assertSee('Tipe barang')
+            ->assertSee('Micro Goldbar (0.1–0.25 gr)')
+            ->assertSee('Small Goldbar (0.5–100 gr)')
+            ->assertSee('Goldbar (125–1,000 gr)')
+            ->assertSee('Tambah tipe barang')
+            ->assertSee('Simpan &amp; lanjut verifikasi', false);
+    }
+
+    public function test_gold_type_weight_range_is_editable_and_controls_scan_classification(): void
+    {
+        $user = $this->createUser('active');
+        $this->actingAs($user);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(CreateGoldType::class)
+            ->fillForm([
+                'type_name' => 'Micro Minted',
+                'status' => 'active',
+                'minimum_weight' => '0.300',
+                'maximum_weight' => '0.100',
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['minimum_weight', 'maximum_weight']);
+
+        Livewire::test(CreateGoldType::class)
+            ->assertFormFieldExists('minimum_weight')
+            ->assertFormFieldExists('maximum_weight')
+            ->fillForm([
+                'type_name' => 'Micro Minted',
+                'status' => 'active',
+                'minimum_weight' => '0.100',
+                'maximum_weight' => '0.300',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $goldType = DB::table('gold_types')->where('type_name', 'Micro Minted')->first();
+
+        $this->assertSame('Micro Minted', BuybackTransaction::goldTypeNameForWeight(0.3));
+        $this->assertNull(BuybackTransaction::goldTypeNameForWeight(0.301));
+        $this->assertSame(0.1, (float) $goldType->minimum_weight);
+        $this->assertSame(0.3, (float) $goldType->maximum_weight);
+    }
+
+    public function test_gold_type_seeder_adds_the_three_supported_types_without_case_duplicates(): void
+    {
+        DB::table('gold_types')->insert([
+            'type_name' => 'minted',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        app(GoldTypeSeeder::class)->run();
+
+        $this->assertDatabaseCount('gold_types', 3);
+        $this->assertDatabaseHas('gold_types', ['type_name' => 'minted']);
+        $this->assertDatabaseHas('gold_types', [
+            'type_name' => 'Micro Minted',
+            'minimum_weight' => 0.1,
+            'maximum_weight' => 0.25,
+        ]);
+        $this->assertDatabaseHas('gold_types', [
+            'type_name' => 'Kilobar',
+            'minimum_weight' => 125,
+            'maximum_weight' => 1000,
+        ]);
+    }
+
+    public function test_reception_form_shows_all_seeded_channels(): void
+    {
+        $this->signIn();
+
+        Artisan::call('db:seed', [
+            '--class' => ChannelSeeder::class,
+            '--no-interaction' => true,
+        ]);
+
+        $this->get('/admin/informasi-penerimaan')
+            ->assertOk()
+            ->assertSee('BSI')
+            ->assertSee('E-commerce')
+            ->assertSee('Mandiri');
+    }
+
+    public function test_reception_form_saves_transaction_and_continues_to_verification(): void
+    {
+        $user = $this->signIn();
+
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'BSI',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Minted',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        $supportedTypeIds = $this->createSupportedReceptionGoldTypes();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $response = Livewire::test(ReceiveBuybackTransaction::class)
+            ->fillForm([
+                'channel_id' => $channelId,
+                'received_date' => '2026-10-19',
+                'letter_number' => 'BSI/BB/1026/014',
+                'item_type_targets' => [
+                    ['quantity' => 8, 'gold_type_id' => $goldTypeId],
+                    ['quantity' => 2, 'gold_type_id' => $supportedTypeIds['micro minted']],
+                    ['quantity' => 1, 'gold_type_id' => $supportedTypeIds['kilobar']],
+                ],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $transactionId = DB::table('buyback_transactions')
+            ->where('letter_number', 'BSI/BB/1026/014')
+            ->value('transaction_id');
+
+        $verificationUrl = VerifyBuyback::getUrl([
+            'transaction' => $transactionId,
+        ]);
+
+        $response->assertRedirect($verificationUrl);
+        $this->get($verificationUrl)
+            ->assertOk()
+            ->assertSee('Scan QR code emas')
+            ->assertSee('Scan hanya untuk Micro Goldbar dan Small Goldbar.')
+            ->assertSee('BSI/BB/1026/014')
+            ->assertSee('Micro Goldbar')
+            ->assertSee('Small Goldbar')
+            ->assertSee('Goldbar')
+            ->assertSee('11 barang');
+
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_number' => 'BB-20261019-00001',
+            'channel_id' => $channelId,
+            'gold_type_id' => null,
+            'created_by' => $user->user_id,
+            'received_date' => '2026-10-19',
+            'letter_number' => 'BSI/BB/1026/014',
+            'expected_item_count' => 11,
+            'transaction_status' => 'received',
+        ]);
+    }
+
+    public function test_goldbar_only_reception_opens_inspection_page_directly(): void
+    {
+        $this->signIn();
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'BSI',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $goldTypeIds = $this->createSupportedReceptionGoldTypes();
+        app(InspectionChecklistSeeder::class)->run();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $response = Livewire::test(ReceiveBuybackTransaction::class)
+            ->fillForm([
+                'channel_id' => $channelId,
+                'received_date' => '2026-10-28',
+                'letter_number' => 'BSI/BB/GOLDBAR-ONLY',
+                'item_type_targets' => [
+                    ['quantity' => 2, 'gold_type_id' => $goldTypeIds['kilobar']],
+                ],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $transactionId = DB::table('buyback_transactions')
+            ->where('letter_number', 'BSI/BB/GOLDBAR-ONLY')
+            ->value('transaction_id');
+        $inspectionUrl = InspectBuyback::getUrl(['transaction' => $transactionId]);
+
+        $response->assertRedirect($inspectionUrl);
+        $this->get($inspectionUrl)
+            ->assertOk()
+            ->assertSee('Pemeriksaan Emas')
+            ->assertSee('Daftar barang Goldbar')
+            ->assertSee('Periksa')
+            ->assertDontSee('Scan QR code emas');
+    }
+
+    public function test_verification_page_shows_scanner_and_receipt_context(): void
+    {
+        $transactionId = $this->createScannerTransaction();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(VerifyBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertOk()
+            ->assertSee('Scan QR code emas')
+            ->assertSee('Contoh QR code')
+            ->assertSee('Alat scanner USB/Bluetooth')
+            ->assertSee('Siap menerima scan')
+            ->assertSee('Kolom input hasil alat scanner QR')
+            ->assertSee('Panduan identifikasi')
+            ->assertSee('Scan hanya untuk Micro Goldbar dan Small Goldbar.')
+            ->assertSee('QR atau barcode tidak terbaca? Cari kode produk Micro Goldbar atau Small Goldbar.')
+            ->assertSee('Cari kode QR / barcode')
+            ->assertSee('Siapkan QR code')
+            ->assertSee('verifikasi QR code')
+            ->assertSee('Pemeriksaan Emas')
+            ->assertSee('Penyelesaian')
+            ->assertSee('BSI/BB/SCAN-001');
+    }
+
+    public function test_scan_result_is_rendered_only_once_when_statuses_match(): void
+    {
+        $transactionId = $this->createScannerTransaction();
+        $message = 'QR q.hrta-dev.com/SCAN-ONCE-001 diverifikasi — EmasKU';
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $component = Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->set('scanStatus', $message)
+            ->set('qresStatus', $message)
+            ->set('barcodeWasRecognized', true)
+            ->set('qresWasVerified', true);
+
+        $this->assertSame(1, substr_count($component->html(), $message));
+        $this->assertSame(1, substr_count($component->html(), 'class="buyback-scan-result is-success"'));
+    }
+
+    public function test_scanning_a_known_barcode_stays_on_verification_before_item_target(): void
+    {
+        [$transactionId, $barcode, $productId, $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 2, 'gold_type_id' => null]);
+        DB::table('buyback_transaction_type_targets')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'quantity' => 2,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $component = Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', $barcode);
+
+        $itemId = (int) DB::table('buyback_items')
+            ->where('transaction_id', $transactionId)
+            ->value('item_id');
+
+        $component
+            ->assertNoRedirect()
+            ->assertSet('scanStatus', "Barcode {$barcode} dikenali — Small Goldbar.")
+            ->assertSet('barcodeWasRecognized', true)
+            ->assertSee('1 dari 2 barang');
+
+        $this->assertDatabaseHas('buyback_items', [
+            'transaction_id' => $transactionId,
+            'gold_product_id' => $productId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => $barcode,
+            'production_code_snapshot' => 'PROD-SCAN-001',
+            'ema_code_snapshot' => 'EMA-SCAN-001',
+            'weight_snapshot' => '12.500',
+            'authenticity_snapshot' => 'Minted',
+            'item_status' => 'pending',
+        ]);
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'expected_item_count' => 2,
+            'transaction_status' => 'in_progress',
+        ]);
+    }
+
+    public function test_hardware_scanner_mode_stays_on_scanner_before_target_and_qc_stays_on_inspection_page(): void
+    {
+        [$transactionId, $barcode] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 2]);
+        app(InspectionChecklistSeeder::class)->run();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $verification = Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', $barcode, 'hardware');
+
+        $itemId = (int) DB::table('buyback_items')
+            ->where('transaction_id', $transactionId)
+            ->value('item_id');
+
+        $verification
+            ->assertNoRedirect()
+            ->assertSet('scanMode', 'hardware')
+            ->assertSee('Periksa QC');
+
+        $weightChecklistId = $this->checklistId(
+            (int) DB::table('buyback_items')->where('item_id', $itemId)->value('gold_type_id'),
+            'Berat Emas',
+        );
+        $bullionChecklistId = $this->checklistId(
+            (int) DB::table('buyback_items')->where('item_id', $itemId)->value('gold_type_id'),
+            'BullionProtect',
+        );
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+            'scan_mode' => 'hardware',
+        ])
+            ->test(InspectBuyback::class)
+            ->set("checklistValues.{$bullionChecklistId}", 'present')
+            ->set("checklistValues.{$weightChecklistId}", '12.500')
+            ->set("weightConditions.{$weightChecklistId}", 'matching')
+            ->call('saveInspection', 'approved')
+            ->assertNoRedirect()
+            ->assertSee('Lolos');
+
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'result_status' => 'approved',
+        ]);
+    }
+
+    public function test_hardware_scanner_mode_redirects_to_qc_when_item_target_is_reached(): void
+    {
+        [$transactionId, $barcode] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $verification = Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', $barcode, 'hardware');
+
+        $itemId = (int) DB::table('buyback_items')
+            ->where('transaction_id', $transactionId)
+            ->value('item_id');
+
+        $verification
+            ->assertRedirect(InspectBuyback::getUrl([
+                'transaction' => $transactionId,
+                'item' => $itemId,
+                'scan_mode' => 'hardware',
+            ]))
+            ->assertSet('scanMode', 'hardware');
+    }
+
+    public function test_scanning_a_barcode_after_expected_item_count_is_rejected(): void
+    {
+        [$transactionId, $barcode, , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'ALREADY-SCANNED-001',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(VerifyBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertOk()
+            ->assertSee('Belum ditentukan');
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', $barcode)
+            ->assertSet('barcodeWasRecognized', false)
+            ->assertSet('scanStatus', 'Jumlah barang yang dipindai sudah mencapai target transaksi.');
+
+        $this->assertDatabaseCount('buyback_items', 1);
+    }
+
+    public function test_completion_requires_approved_inspection_for_every_scanned_item(): void
+    {
+        $user = $this->signIn();
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $kilobarTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Kilobar',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 11]);
+        $now = now();
+        $firstItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'COMPLETE-FIRST-ITEM',
+            'weight_snapshot' => '3.000',
+            'item_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $secondItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'COMPLETE-SECOND-ITEM',
+            'weight_snapshot' => '0.250',
+            'item_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $kilobarItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $kilobarTypeId,
+            'identification_method' => 'manual',
+            'identification_code' => 'KILOBAR-INTERNAL-ITEM',
+            'ema_code_snapshot' => 'EMA-123456',
+            'item_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(CompleteBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertNotFound();
+
+        DB::table('inspections')->insert([
+            [
+                'item_id' => $firstItemId,
+                'inspected_by' => $user->user_id,
+                'result_status' => 'rejected',
+                'inspected_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'item_id' => $secondItemId,
+                'inspected_by' => $user->user_id,
+                'result_status' => 'approved',
+                'inspected_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'item_id' => $kilobarItemId,
+                'inspected_by' => $user->user_id,
+                'result_status' => 'approved',
+                'inspected_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+        DB::table('inspection_details')->insert([
+            'inspection_id' => DB::table('inspections')->where('item_id', $kilobarItemId)->value('inspection_id'),
+            'checklist_id' => $this->checklistId($kilobarTypeId, 'Berat Emas'),
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'measured',
+            'manual_value' => '1.250',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->get(CompleteBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertNotFound();
+
+        $itemIds = [$firstItemId, $secondItemId, $kilobarItemId];
+        for ($index = 1; $index <= 8; $index++) {
+            $itemId = DB::table('buyback_items')->insertGetId([
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $goldTypeId,
+                'identification_method' => 'barcode',
+                'identification_code' => 'COMPLETE-EXTRA-ITEM-'.$index,
+                'weight_snapshot' => '2.000',
+                'item_status' => 'pending',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+            $itemIds[] = $itemId;
+
+            DB::table('inspections')->insert([
+                'item_id' => $itemId,
+                'inspected_by' => $user->user_id,
+                'result_status' => 'approved',
+                'inspected_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        DB::table('inspections')
+            ->where('item_id', $firstItemId)
+            ->update(['result_status' => 'approved']);
+        DB::table('buyback_items')
+            ->whereIn('item_id', $itemIds)
+            ->update(['item_status' => 'approved']);
+
+        $this->get(CompleteBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertOk()
+            ->assertSee('COMPLETE-FIRST-ITEM')
+            ->assertSee('COMPLETE-SECOND-ITEM')
+            ->assertSeeInOrder([
+                'EMA-123456',
+                'Goldbar',
+                '1,25 g',
+                '1,25 g',
+            ])
+            ->assertDontSee('1,250 g')
+            ->assertSee('Jumlah total per jenis emas')
+            ->assertSeeInOrder([
+                'Micro Goldbar', '1', '0,25 g',
+                'Small Goldbar', '9', '19 g',
+                'Goldbar', '1', '1,25 g',
+                'Total keseluruhan', '20,5 g',
+            ])
+            ->assertSee('<td>Small Goldbar</td>', false)
+            ->assertDontSee('Kadar')
+            ->assertSee('is-scrollable', false)
+            ->assertSee('buyback-completion-items-card', false)
+            ->assertSee('buyback-completion-totals', false)
+            ->assertDontSee('KILOBAR-INTERNAL-ITEM')
+            ->assertSee('Kembali ke transaksi buyback')
+            ->assertSee('href="'.url('/admin/buyback-transactions').'"', false)
+            ->assertDontSee('Kembali ke verifikasi')
+            ->assertSee('Selesaikan transaksi');
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(CompleteBuyback::class)
+            ->set('itemSearch', 'EMA-123456')
+            ->assertSee('EMA-123456')
+            ->assertDontSee('COMPLETE-FIRST-ITEM')
+            ->assertSeeInOrder(['Micro Goldbar', '1', 'Small Goldbar', '9', 'Goldbar', '1'])
+            ->set('itemSearch', '')
+            ->set('statusFilter', 'rejected')
+            ->assertSee('Tidak ada barang yang cocok dengan pencarian atau filter.')
+            ->set('statusFilter', 'approved')
+            ->assertSee('COMPLETE-FIRST-ITEM')
+            ->assertDontSee('<span class="qc-status is-pending">', false);
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(CompleteBuyback::class)
+            ->call('completeTransaction');
+
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'transaction_status' => 'completed',
+        ]);
+    }
+
+    public function test_completion_page_stays_unavailable_until_every_expected_item_is_scanned(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 2]);
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'INCOMPLETE-ITEM',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(CompleteBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertNotFound();
+    }
+
+    public function test_inspection_page_is_registered_for_a_scanned_item(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $this->travelTo(now()->setDate(2026, 10, 21)->setTime(8, 43));
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-PAGE-ITEM',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(InspectBuyback::getUrl([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ]))
+            ->assertOk()
+            ->assertSee('WIB')
+            ->assertSee('Daftar barang')
+            ->assertDontSee('Data emas')
+            ->assertSee('id="qc-inspection-modal"', false)
+            ->assertSee('Pemeriksaan Emas (QC)')
+            ->assertSee('Ringkasan hasil')
+            ->assertSee('Pencatatan otomatis')
+            ->assertSee('type="checkbox"', false)
+            ->assertSee('Berat tidak sesuai')
+            ->assertSee('type="number"', false)
+            ->assertSee('Berat Emas (g)')
+            ->assertSee('openInspection(');
+        $this->get(InspectBuyback::getUrl([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ]))->assertDontSee('Scan Barang Lain');
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->call('openInspection', $itemId)
+            ->assertSet('itemId', $itemId)
+            ->assertDispatched('open-modal');
+
+        $this->get('/admin/inspections')->assertNotFound();
+    }
+
+    public function test_inspection_progress_keeps_completion_inactive_after_all_items_are_inspected(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'QC-PROGRESS-ITEM',
+            'item_status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('inspections')->insert([
+            'item_id' => $itemId,
+            'inspected_by' => auth()->id(),
+            'result_status' => 'approved',
+            'inspected_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(InspectBuyback::getUrl([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ]))
+            ->assertOk()
+            ->assertSeeInOrder([
+                'class="receipt-progress-step is-active"',
+                '>3</span>',
+                '<strong>Pemeriksaan Emas</strong>',
+                'class="receipt-progress-step">',
+                '>4</span>',
+                '<strong>Penyelesaian</strong>',
+                '<small>Menunggu</small>',
+            ], false);
+    }
+
+    public function test_inspection_page_lists_minted_and_kilobar_items_in_separate_tables(): void
+    {
+        [$transactionId, , , $mintedTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 7]);
+        $microMintedTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Micro Minted',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        $kilobarTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Kilobar',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        DB::table('buyback_transaction_type_targets')->insert([
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $mintedTypeId,
+                'quantity' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $microMintedTypeId,
+                'quantity' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $kilobarTypeId,
+                'quantity' => 5,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+        $mintedItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $mintedTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'MINTED-TABLE-ITEM',
+            'production_code_snapshot' => 'MINTED-TABLE-ITEM',
+            'weight_snapshot' => '5.000',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $microMintedItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $microMintedTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'MICRO-MINTED-TABLE-ITEM',
+            'production_code_snapshot' => 'MICRO-MINTED-TABLE-ITEM',
+            'weight_snapshot' => '0.250',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $kilobarItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $kilobarTypeId,
+            'identification_method' => 'manual',
+            'identification_code' => 'KILOBAR-TABLE-ITEM',
+            'ema_code_snapshot' => 'EMA-KILOBAR-TABLE',
+            'item_status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $inspectionId = DB::table('inspections')->insertGetId([
+            'item_id' => $kilobarItemId,
+            'inspected_by' => auth()->user()->user_id,
+            'result_status' => 'approved',
+            'inspected_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'inspection_id');
+        DB::table('inspections')->insert([
+            'item_id' => $mintedItemId,
+            'inspected_by' => auth()->user()->user_id,
+            'result_status' => 'rejected',
+            'inspected_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspectionId,
+            'checklist_id' => $this->checklistId($kilobarTypeId, 'BullionProtect'),
+            'checklist_name_snapshot' => 'BullionProtect',
+            'result' => 'pass',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspectionId,
+            'checklist_id' => $this->checklistId($kilobarTypeId, 'Berat Emas'),
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'measured',
+            'manual_value' => '0.250',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $kilobarItemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertSee('qc-kilobar-row-4', false)
+            ->assertDontSee('barang lagi perlu dipindai')
+            ->assertSee('Cari barang Micro Goldbar/Small Goldbar')
+            ->assertSee('Cari barang Goldbar')
+            ->assertSeeInOrder([
+                'Daftar barang Micro Goldbar/Small Goldbar',
+                'MICRO-MINTED-TABLE-ITEM',
+                'MINTED-TABLE-ITEM',
+                'Daftar barang Goldbar',
+                'No',
+                'Kode EMA',
+                'BullionProtect',
+                'Berat',
+                'Status',
+                'Pemeriksa',
+                'Waktu',
+                'Aksi',
+                'EMA-KILOBAR-TABLE',
+                'Ada',
+                '0,25 gram',
+                'Lolos',
+                'Panel Test User',
+                'Ubah',
+            ])
+            ->assertSee('0,25 g')
+            ->assertSeeInOrder([
+                '<td>MICRO-MINTED-TABLE-ITEM</td>',
+                'Belum diperiksa',
+                'Periksa',
+                '<td>MINTED-TABLE-ITEM</td>',
+                'Ditolak',
+                'Ubah',
+                '<td>EMA-KILOBAR-TABLE</td>',
+                'Lolos',
+                'Ubah',
+            ], false);
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $kilobarItemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertSeeInOrder([
+                '<td>03</td>',
+                '<td>EMA-KILOBAR-TABLE</td>',
+            ], false);
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $kilobarItemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->set('mintedSearch', 'MICRO-MINTED-TABLE-ITEM')
+            ->assertSee('qc-item-'.$microMintedItemId, false)
+            ->assertDontSee('qc-item-'.$mintedItemId, false)
+            ->assertSee('EMA-KILOBAR-TABLE')
+            ->set('kilobarSearch', 'EMA-KILOBAR-TABLE')
+            ->assertSee('qc-kilobar-row-0', false)
+            ->assertDontSee('qc-kilobar-row-1', false)
+            ->assertSee('qc-item-'.$microMintedItemId, false)
+            ->set('kilobarSearch', 'no-matching-item')
+            ->assertSee('Tidak ada barang yang cocok dengan pencarian atau filter.')
+            ->set('kilobarSearch', '')
+            ->set('kilobarStatusFilter', 'rejected')
+            ->assertSee('Tidak ada barang yang cocok dengan pencarian atau filter.')
+            ->set('kilobarStatusFilter', 'approved')
+            ->assertSee('EMA-KILOBAR-TABLE')
+            ->set('mintedSearch', '')
+            ->set('mintedStatusFilter', 'rejected')
+            ->assertSee('qc-item-'.$mintedItemId, false)
+            ->assertDontSee('qc-item-'.$microMintedItemId, false)
+            ->set('mintedStatusFilter', 'approved')
+            ->assertSee('Tidak ada barang yang cocok dengan pencarian atau filter.')
+            ->set('mintedSearch', '')
+            ->set('mintedStatusFilter', 'pending')
+            ->assertDontSee('qc-item-'.$mintedItemId, false)
+            ->assertSee('qc-item-'.$microMintedItemId, false);
+    }
+
+    public function test_kilobar_action_opens_checklist_modal_and_creates_manual_item(): void
+    {
+        [$transactionId, , , $mintedTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 2]);
+        $kilobarTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Kilobar',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        DB::table('buyback_transaction_type_targets')->insert([
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $mintedTypeId,
+                'quantity' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $kilobarTypeId,
+                'quantity' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+        $mintedItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $mintedTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'MINTED-OPEN-KILOBAR',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($kilobarTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($kilobarTypeId, 'Berat Emas');
+        $emaChecklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $kilobarTypeId,
+            'checklist_name' => 'Kode EMA',
+            'input_type' => 'checkbox',
+            'is_required' => true,
+            'display_order' => 30,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        $sealChecklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $kilobarTypeId,
+            'checklist_name' => 'Kondisi segel',
+            'input_type' => 'checkbox',
+            'is_required' => false,
+            'display_order' => 40,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $sealChecklistId)
+            ->update([
+                'input_type' => 'select',
+                'response_options' => json_encode([
+                    ['label' => 'ada dan kondisi baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
+                    ['label' => 'tidak ada', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan tidak ada'],
+                    ['label' => 'ada, tetapi rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kerusakan'],
+                ]),
+            ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $inspectionPage = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $mintedItemId,
+        ])
+            ->test(InspectBuyback::class);
+
+        $inspectionPage
+            ->call('openKilobarInspection', 0)
+            ->assertSet('creatingKilobarItem', true)
+            ->assertSet('kilobarTypeId', $kilobarTypeId)
+            ->assertDispatched('open-modal')
+            ->assertSee('qc-matrix-table', false);
+
+        preg_match(
+            '/<thead>(.*?)<\/thead>/s',
+            substr($inspectionPage->html(), strpos($inspectionPage->html(), '<table class="qc-matrix-table">')),
+            $matrixHeader,
+        );
+        preg_match_all('/<th[^>]*>(.*?)<\/th>/s', $matrixHeader[1], $matrixHeaderCells);
+        $matrixHeaderLabels = array_map(
+            fn (string $label): string => trim(strip_tags($label)),
+            $matrixHeaderCells[1],
+        );
+
+        $this->assertSame(
+            ['ada dan kondisi baik', 'ada, tetapi rusak', 'tidak ada'],
+            array_map(
+                fn (string $label): string => mb_strtolower(trim($label)),
+                array_slice($matrixHeaderLabels, 1, 3),
+            ),
+        );
+
+        $inspectionPage
+            ->assertSee('Berat tidak sesuai')
+            ->assertSee('Berat Emas (g)')
+            ->assertSee('id="qc-weight-condition-'.$weightChecklistId.'"', false)
+            ->assertSee('qc-weight-checklist', false)
+            ->assertSee('qc-weight-checklist-fields', false)
+            ->assertSee('Input Berat Emas')
+            ->assertSee('Berat Emas (g)')
+            ->assertSee('type="checkbox"', false)
+            ->assertDontSee('Alasan muncul saat dicentang')
+            ->assertDontSee('Keputusan akhir petugas')
+            ->assertDontSee('Bobot rekomendasi: belum diatur')
+            ->assertDontSee('Pilih kondisi berat')
+            ->assertDontSee('Alasan ketidaksesuaian')
+            ->assertSee('type="radio"', false)
+            ->assertDontSee('name="qc-checklist-'.$weightChecklistId.'"', false)
+            ->assertDontSee('qc-modal-checklist-'.$emaChecklistId, false)
+            ->assertSee('qc-matrix-checklist-'.$sealChecklistId, false)
+            ->assertDontSee('Alasan kerusakan')
+            ->set('manualEmaCode', '12345')
+            ->call('setChecklistValue', $bullionChecklistId, 'present')
+            ->assertDontSee('Alasan kerusakan')
+            ->call('setChecklistValue', $bullionChecklistId, 'missing')
+            ->assertSet("checklistValues.{$bullionChecklistId}", 'missing')
+            ->assertDontSee('Alasan kerusakan')
+            ->set("checklistNotes.{$bullionChecklistId}", 'Catatan sementara')
+            ->call('setChecklistValue', $bullionChecklistId, 'present')
+            ->assertSet("checklistNotes.{$bullionChecklistId}", '')
+            ->assertDontSee('Alasan kerusakan')
+            ->call('setChecklistValue', $bullionChecklistId, '')
+            ->assertSet("checklistValues.{$bullionChecklistId}", '')
+            ->call('setChecklistValue', $bullionChecklistId, 'present')
+            ->call('setChecklistValue', $bullionChecklistId, 'damaged')
+            ->assertSee('Alasan kerusakan')
+            ->assertSee('qc-matrix-note-field', false)
+            ->set("checklistValues.{$weightChecklistId}", '1.000')
+            ->assertSet("weightConditions.{$weightChecklistId}", 'matching')
+            ->call('setWeightMismatch', $weightChecklistId, true)
+            ->assertSet("weightConditions.{$weightChecklistId}", 'not_matching')
+            ->assertSee('Alasan ketidaksesuaian')
+            ->call('setWeightMismatch', $weightChecklistId, false)
+            ->assertSet("weightConditions.{$weightChecklistId}", 'matching')
+            ->call('setWeightMismatch', $weightChecklistId, true)
+            ->set("checklistNotes.{$weightChecklistId}", 'Berat aktual tidak sesuai')
+            ->call('setWeightMismatch', $weightChecklistId, false)
+            ->call('saveInspection', 'approved')
+            ->assertHasErrors(["checklistNotes.{$bullionChecklistId}" => 'required'])
+            ->set("checklistNotes.{$bullionChecklistId}", 'Kemasan BullionProtect rusak')
+            ->call('saveInspection', 'rejected')
+            ->assertHasNoErrors()
+            ->assertSet('creatingKilobarItem', false)
+            ->assertDispatched('close-modal')
+            ->assertSee('EMA-12345')
+            ->assertSee('Ada, tetapi rusak');
+
+        $this->assertDatabaseHas('buyback_items', [
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $kilobarTypeId,
+            'ema_code_snapshot' => 'EMA-12345',
+            'item_status' => 'rejected',
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_name_snapshot' => 'BullionProtect',
+            'result' => 'damaged',
+            'notes' => 'Kemasan BullionProtect rusak',
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'measured',
+            'manual_value' => '1.000',
+        ]);
+
+        $kilobarItemId = (int) DB::table('buyback_items')
+            ->where('transaction_id', $transactionId)
+            ->where('ema_code_snapshot', 'EMA-12345')
+            ->value('item_id');
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $mintedItemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->call('openInspection', $kilobarItemId)
+            ->assertSet("checklistValues.{$bullionChecklistId}", 'damaged')
+            ->assertSet("checklistNotes.{$bullionChecklistId}", 'Kemasan BullionProtect rusak')
+            ->assertSee('Ada, tetapi rusak')
+            ->assertSee('Kemasan BullionProtect rusak')
+            ->call('setChecklistValue', $bullionChecklistId, 'missing')
+            ->assertSee('Alasan tidak ada')
+            ->set("checklistNotes.{$bullionChecklistId}", '')
+            ->call('saveInspection', 'approved')
+            ->assertHasErrors(["checklistNotes.{$bullionChecklistId}" => 'required'])
+            ->set("checklistNotes.{$bullionChecklistId}", 'BullionProtect tidak ditemukan')
+            ->call('saveInspection', 'rejected')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $bullionChecklistId,
+            'result' => 'fail',
+            'notes' => 'BullionProtect tidak ditemukan',
+        ]);
+    }
+
+    public function test_kilobar_inspection_requires_and_saves_ema_code_below_manual_weight(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('gold_types')
+            ->where('gold_type_id', $goldTypeId)
+            ->update(['type_name' => 'Kilobar']);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-KILOBAR-ITEM',
+            'ema_code_snapshot' => 'EMA-KILOBAR-OLD',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $weightChecklistId)
+            ->update(['weight_percentage' => '80.00']);
+        DB::table('inspection_checklists')->insert([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Kode EMA',
+            'input_type' => 'number',
+            'is_required' => true,
+            'weight_percentage' => '20.00',
+            'display_order' => 30,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $component = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertSet('itemIsKilobar', true)
+            ->assertSet('manualEmaCode', '')
+            ->assertSee('Kode EMA')
+            ->assertSee('EMA-', false)
+            ->assertSee('Kode tidak sesuai')
+            ->assertSee('inputmode="numeric"', false)
+            ->set("checklistValues.{$bullionChecklistId}", 'present')
+            ->set("checklistValues.{$weightChecklistId}", '1000.000')
+            ->set("weightConditions.{$weightChecklistId}", 'matching')
+            ->call('setEmaCodeMismatch', true)
+            ->assertSee('Alasan ketidaksesuaian')
+            ->assertSee('80%')
+            ->set('manualEmaCode', '')
+            ->call('saveInspection', 'approved')
+            ->assertHasErrors([
+                'manualEmaCode' => 'required',
+                'emaCodeMismatchReason' => 'required',
+            ]);
+
+        $component
+            ->set('manualEmaCode', 'ABC')
+            ->call('saveInspection', 'approved')
+            ->assertHasErrors(['manualEmaCode' => 'regex']);
+
+        $component
+            ->set('manualEmaCode', '12345678')
+            ->set('emaCodeMismatchReason', 'Kode pada barang berbeda dari data')
+            ->call('saveInspection')
+            ->assertReturned(['recommendationScore' => 80, 'recommendationText' => null]);
+
+        $component
+            ->call('saveInspection', 'approved', 80)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('buyback_items', [
+            'item_id' => $itemId,
+            'ema_code_snapshot' => 'EMA-12345678',
+            'ema_code_mismatch' => true,
+            'ema_code_mismatch_reason' => 'Kode pada barang berbeda dari data',
+            'item_status' => 'approved',
+        ]);
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'recommendation_score' => '80.00',
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'inspection_id' => DB::table('inspections')->where('item_id', $itemId)->value('inspection_id'),
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'measured',
+            'manual_value' => '1000.000',
+        ]);
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertSet("checklistValues.{$weightChecklistId}", '1000')
+            ->assertSet('emaCodeMismatch', true)
+            ->assertSet('emaCodeMismatchReason', 'Kode pada barang berbeda dari data')
+            ->call('setEmaCodeMismatch', false)
+            ->assertSet('emaCodeMismatchReason', '')
+            ->call('saveInspection')
+            ->assertReturned(['recommendationScore' => 100, 'recommendationText' => null])
+            ->call('saveInspection', 'approved', 100)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('buyback_items', [
+            'item_id' => $itemId,
+            'ema_code_mismatch' => false,
+            'ema_code_mismatch_reason' => null,
+        ]);
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'recommendation_score' => '100.00',
+        ]);
+    }
+
+    public function test_qc_counts_mismatch_weights_and_treats_zero_ema_weight_as_calculated(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('gold_types')
+            ->where('gold_type_id', $goldTypeId)
+            ->update(['type_name' => 'Kilobar']);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-KILOBAR-ZERO-WEIGHT',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $weightChecklistId)
+            ->update(['weight_percentage' => '45.00']);
+        DB::table('inspection_checklists')->insert([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Kode EMA',
+            'input_type' => 'number',
+            'is_required' => true,
+            'weight_percentage' => '0.00',
+            'display_order' => 30,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertSee('Belum dihitung')
+            ->call('setWeightMismatch', $weightChecklistId, true)
+            ->assertSee('0%')
+            ->assertDontSee('Belum dihitung')
+            ->call('setWeightMismatch', $weightChecklistId, false)
+            ->assertSee('Belum dihitung')
+            ->call('setEmaCodeMismatch', true)
+            ->assertSee('0%')
+            ->assertDontSee('Belum dihitung');
+    }
+
+    public function test_inspection_page_can_select_another_item_in_the_same_transaction(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $firstItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-FIRST-ITEM',
+            'production_code_snapshot' => 'PROD-FIRST-ITEM',
+            'weight_snapshot' => '0.250',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $secondItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-SECOND-ITEM',
+            'production_code_snapshot' => 'PROD-SECOND-ITEM',
+            'weight_snapshot' => '0.500',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $component = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $firstItemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertSee('Daftar barang')
+            ->assertSee('PROD-FIRST-ITEM')
+            ->assertSee('PROD-SECOND-ITEM');
+
+        $component
+            ->call('setChecklistValue', $bullionChecklistId, 'present')
+            ->assertSet("checklistValues.{$bullionChecklistId}", 'present')
+            ->assertSee('wire:key="qc-matrix-checklist-'.$firstItemId.'-'.$bullionChecklistId.'"', false)
+            ->call('selectItem', $secondItemId)
+            ->assertSet('itemId', $secondItemId)
+            ->assertSet("checklistValues.{$bullionChecklistId}", '')
+            ->assertSet("checklistValues.{$weightChecklistId}", '')
+            ->assertSee('wire:key="qc-matrix-checklist-'.$secondItemId.'-'.$bullionChecklistId.'"', false)
+            ->assertSee('Pemeriksaan Emas (QC)')
+            ->assertSee('0,5 gram');
+    }
+
+    public function test_inspection_saves_bullion_protect_and_manual_weight(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-SAVE-ITEM',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->set("checklistValues.{$bullionChecklistId}", 'present')
+            ->set("checklistValues.{$weightChecklistId}", '1.000')
+            ->set("weightConditions.{$weightChecklistId}", 'matching')
+            ->call('saveInspection', 'approved')
+            ->assertHasNoErrors()
+            ->assertSee('Lanjut ke penyelesaian')
+            ->assertSee('Pemeriksaan Emas (QC)');
+
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'result_status' => 'approved',
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_name_snapshot' => 'BullionProtect',
+            'result' => 'pass',
+            'manual_value' => null,
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'measured',
+            'manual_value' => '1.000',
+        ]);
+        $this->assertDatabaseHas('buyback_items', [
+            'item_id' => $itemId,
+            'item_status' => 'approved',
+        ]);
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertSet("checklistValues.{$bullionChecklistId}", 'present')
+            ->assertSet("checklistValues.{$weightChecklistId}", '1')
+            ->assertSee('Pemeriksaan Emas (QC)');
+    }
+
+    public function test_qc_weighted_recommendation_is_saved_and_failed_checklist_is_rejected(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-WEIGHTED-ITEM',
+            'weight_snapshot' => '1.000',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $bullionChecklistId)
+            ->update([
+                'input_type' => 'select',
+                'response_options' => json_encode([
+                    ['label' => 'Segel baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null, 'weight_percentage' => '40.00'],
+                    ['label' => 'Segel rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kerusakan', 'weight_percentage' => '0.00'],
+                ]),
+            ]);
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $bullionChecklistId)
+            ->update(['weight_percentage' => null]);
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $weightChecklistId)
+            ->update(['weight_percentage' => '60.00']);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $inspection = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertDontSee('Perlu dilengkapi')
+            ->assertDontSee('Rekomendasi nilai QC')
+            ->assertSee('Ringkasan checklist QC')
+            ->assertSee('Pencatatan otomatis')
+            ->assertSee('Belum dihitung')
+            ->call('saveInspection')
+            ->assertReturned(null)
+            ->assertHasErrors(["checklistValues.{$bullionChecklistId}"])
+            ->set("checklistValues.{$bullionChecklistId}", 'Segel baik')
+            ->set("checklistValues.{$weightChecklistId}", '0.900')
+            ->call('setSelectChecklistValue', $bullionChecklistId, 'Segel rusak')
+            ->assertSee('60,00%')
+            ->call('setWeightCondition', $weightChecklistId, 'not_matching')
+            ->assertSee('0,00%')
+            ->set("checklistNotes.{$weightChecklistId}", 'Perbedaan dicatat')
+            ->set("checklistNotes.{$bullionChecklistId}", 'Segel perlu diperbaiki')
+            ->assertSee('0,00%')
+            ->call('saveInspection')
+            ->assertReturned(['recommendationScore' => 0, 'recommendationText' => null]);
+
+        $this->assertDatabaseMissing('inspections', ['item_id' => $itemId]);
+
+        $inspection
+            ->call('setSelectChecklistValue', $bullionChecklistId, 'Segel baik')
+            ->assertSee('Bobot rekomendasi:')
+            ->assertSee('40%')
+            ->assertSee('0%')
+            ->assertSee('60,00%')
+            ->assertDontSee('Rekomendasi nilai QC')
+            ->assertSee('Total bobot hasil QC')
+            ->assertDontSee('Keputusan akhir petugas')
+            ->call('saveInspection')
+            ->assertReturned(['recommendationScore' => 40, 'recommendationText' => null]);
+
+        $this->assertDatabaseMissing('inspections', ['item_id' => $itemId]);
+
+        $inspection
+            ->call('saveInspection', 'rejected', 40)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'result_status' => 'rejected',
+            'recommendation_score' => '40.00',
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $bullionChecklistId,
+            'weight_percentage_snapshot' => '40.00',
+            'response_value' => 'Segel baik',
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $weightChecklistId,
+            'weight_percentage_snapshot' => '60.00',
+            'result' => 'fail',
+        ]);
+        DB::table('inspections')
+            ->where('item_id', $itemId)
+            ->update(['recommendation_score' => '40.50']);
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk()
+            ->assertDontSee('Hasil pemeriksaan')
+            ->assertSee('Hasil bobot QC')
+            ->assertSee('Detail Bobot')
+            ->assertSee('41 / 100')
+            ->assertSee('Segel baik')
+            ->assertSee('0.900 g')
+            ->assertSee('40,00%')
+            ->assertSee('60,00%');
+    }
+
+    public function test_qc_recommendation_note_tracks_score_ranges_without_changing_score(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-RECOMMENDATION-ITEM',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $bullionChecklistId)
+            ->update([
+                'input_type' => 'select',
+                'response_options' => json_encode([
+                    ['label' => 'Segel baik', 'result' => 'pass', 'weight_percentage' => '100.00'],
+                    ['label' => 'Segel rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan segel rusak', 'weight_percentage' => '70.00'],
+                ]),
+            ]);
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $bullionChecklistId)
+            ->update(['weight_percentage' => null]);
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $weightChecklistId)
+            ->update([
+                'input_type' => 'select',
+                'weight_percentage' => null,
+                'response_options' => json_encode([
+                    ['label' => 'Berat sesuai', 'result' => 'pass', 'weight_percentage' => '100.00'],
+                    ['label' => 'Berat tidak sesuai', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan berat', 'weight_percentage' => '70.00'],
+                ]),
+            ]);
+        InspectionRecommendation::query()->create([
+            'minimum_score' => '0.00',
+            'maximum_score' => '84.99',
+            'recommendation_text' => 'Lakukan pemeriksaan tambahan.',
+            'is_active' => true,
+        ]);
+        $upperRangeRecommendation = InspectionRecommendation::query()->create([
+            'minimum_score' => '85.00',
+            'maximum_score' => '100.00',
+            'recommendation_text' => 'Hasil QC memenuhi rekomendasi.',
+            'is_active' => true,
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $component = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->call('setSelectChecklistValue', $bullionChecklistId, 'Segel rusak')
+            ->set("checklistNotes.{$bullionChecklistId}", 'Segel perlu diperbaiki')
+            ->call('setSelectChecklistValue', $weightChecklistId, 'Berat tidak sesuai')
+            ->set("checklistNotes.{$weightChecklistId}", 'Berat perlu diperiksa ulang')
+            ->assertDontSee('Rekomendasi sistem:')
+            ->assertDontSee('Lakukan pemeriksaan tambahan.')
+            ->call('saveInspection')
+            ->assertReturned([
+                'recommendationScore' => 70,
+                'recommendationText' => 'Lakukan pemeriksaan tambahan.',
+            ])
+            ->call('setSelectChecklistValue', $bullionChecklistId, 'Segel baik')
+            ->assertDontSee('Hasil QC memenuhi rekomendasi.')
+            ->call('saveInspection')
+            ->assertReturned([
+                'recommendationScore' => 85,
+                'recommendationText' => 'Hasil QC memenuhi rekomendasi.',
+            ]);
+
+        $upperRangeRecommendation->update(['is_active' => false]);
+
+        $component
+            ->call('saveInspection')
+            ->assertReturned([
+                'recommendationScore' => 85,
+                'recommendationText' => null,
+            ])
+            ->assertDontSee('Hasil QC memenuhi rekomendasi.')
+            ->call('saveInspection', 'rejected', 85)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'recommendation_score' => '85.00',
+            'result_status' => 'rejected',
+        ]);
+    }
+
+    public function test_reopened_inspection_uses_loaded_zero_weight_choices_instead_of_saved_score(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $inspectorId = User::query()->where('email', 'panel-active@example.test')->value('user_id');
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-REOPEN-ZERO-WEIGHT',
+            'item_status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+
+        foreach ([$bullionChecklistId, $weightChecklistId] as $checklistId) {
+            DB::table('inspection_checklists')
+                ->where('checklist_id', $checklistId)
+                ->update([
+                    'input_type' => 'select',
+                    'weight_percentage' => null,
+                    'response_options' => json_encode([
+                        ['label' => 'Sesuai', 'result' => 'pass', 'weight_percentage' => '100.00'],
+                        ['label' => 'Tidak ada', 'result' => 'fail', 'weight_percentage' => '0.00'],
+                    ]),
+                ]);
+        }
+
+        $inspectionId = DB::table('inspections')->insertGetId([
+            'item_id' => $itemId,
+            'inspected_by' => $inspectorId,
+            'result_status' => 'approved',
+            'recommendation_score' => '100.00',
+            'inspected_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('inspection_details')->insert([
+            [
+                'inspection_id' => $inspectionId,
+                'checklist_id' => $bullionChecklistId,
+                'checklist_name_snapshot' => 'BullionProtect',
+                'result' => 'fail',
+                'response_value' => 'Tidak ada',
+                'weight_percentage_snapshot' => '0.00',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'inspection_id' => $inspectionId,
+                'checklist_id' => $weightChecklistId,
+                'checklist_name_snapshot' => 'Berat Emas',
+                'result' => 'fail',
+                'response_value' => 'Tidak ada',
+                'weight_percentage_snapshot' => '0.00',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+        InspectionRecommendation::query()->create([
+            'minimum_score' => '0.00',
+            'maximum_score' => '0.00',
+            'recommendation_text' => 'Catatan untuk skor nol.',
+            'is_active' => true,
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertSet("checklistValues.{$bullionChecklistId}", 'Tidak ada')
+            ->assertSet("checklistValues.{$weightChecklistId}", 'Tidak ada')
+            ->assertSee('0%')
+            ->call('saveInspection')
+            ->assertReturned([
+                'recommendationScore' => 0,
+                'recommendationText' => 'Catatan untuk skor nol.',
+            ]);
+
+        DB::table('inspection_details')
+            ->where('inspection_id', $inspectionId)
+            ->update([
+                'result' => 'skipped',
+                'response_value' => null,
+                'weight_percentage_snapshot' => null,
+            ]);
+
+        $reopenedInspection = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])->test(InspectBuyback::class);
+
+        $this->assertNull($reopenedInspection->instance()->displayedRecommendationScore());
+    }
+
+    public function test_qc_normalizes_selected_weight_score_and_hides_master_total_validation(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-WEIGHT-TOTAL',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $bullionChecklistId)
+            ->update([
+                'input_type' => 'select',
+                'response_options' => json_encode([
+                    ['label' => 'Segel baik', 'result' => 'pass', 'note_label' => null, 'weight_percentage' => '100.00'],
+                    ['label' => 'Segel rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan segel rusak', 'weight_percentage' => '70.00'],
+                ]),
+            ]);
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $bullionChecklistId)
+            ->update(['weight_percentage' => null]);
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $weightChecklistId)
+            ->update([
+                'input_type' => 'select',
+                'weight_percentage' => null,
+                'response_options' => json_encode([
+                    ['label' => 'Kondisi baik', 'result' => 'pass', 'note_label' => null, 'weight_percentage' => '100.00'],
+                    ['label' => 'Kondisi rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kondisi rusak', 'weight_percentage' => '70.00'],
+                ]),
+            ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $component = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->call('setSelectChecklistValue', $bullionChecklistId, 'Segel rusak')
+            ->set("checklistNotes.{$bullionChecklistId}", 'Segel rusak')
+            ->call('setSelectChecklistValue', $weightChecklistId, 'Kondisi rusak')
+            ->set("checklistNotes.{$weightChecklistId}", 'Kondisi rusak')
+            ->assertSee('Total bobot hasil QC')
+            ->assertSee('70%')
+            ->assertSee('100%')
+            ->assertDontSee('100,00%')
+            ->assertDontSee('70,00%')
+            ->assertDontSee('200,00%')
+            ->assertDontSee('Konfigurasi bobot')
+            ->call('setSelectChecklistValue', $bullionChecklistId, 'Segel baik')
+            ->assertSee('85%')
+            ->call('setSelectChecklistValue', $bullionChecklistId, 'Segel rusak')
+            ->set("checklistNotes.{$bullionChecklistId}", 'Segel rusak')
+            ->assertSee('70%')
+            ->call('setSelectChecklistValue', $bullionChecklistId, 'Segel baik')
+            ->assertSee('85%')
+            ->call('saveInspection')
+            ->assertReturned(['recommendationScore' => 85, 'recommendationText' => null]);
+
+        $component
+            ->call('saveInspection', 'rejected', 85)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'recommendation_score' => '85.00',
+            'result_status' => 'rejected',
+        ]);
+
+        DB::table('inspections')
+            ->where('item_id', $itemId)
+            ->update(['recommendation_score' => '100.00']);
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->call('openInspection', $itemId)
+            ->assertSet("checklistValues.{$bullionChecklistId}", 'Segel baik')
+            ->assertSet("checklistValues.{$weightChecklistId}", 'Kondisi rusak')
+            ->assertSee('85%')
+            ->assertSee('100%')
+            ->assertDontSee('100,00%')
+            ->assertDontSee('70,00%');
+    }
+
+    public function test_actual_weight_discrepancy_requires_a_reason_and_rejects_the_item(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-WEIGHT-DISCREPANCY',
+            'weight_snapshot' => '0.250',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->set("checklistValues.{$bullionChecklistId}", 'present')
+            ->set("checklistValues.{$weightChecklistId}", '0.250')
+            ->set("weightConditions.{$weightChecklistId}", 'matching')
+            ->assertDontSee('Alasan tidak sesuai')
+            ->assertSee('Berat Emas (g)')
+            ->call('saveInspection', 'approved')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'pass',
+            'manual_value' => '0.250',
+            'notes' => null,
+        ]);
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertSet("checklistValues.{$weightChecklistId}", '0.25')
+            ->set("checklistValues.{$weightChecklistId}", '0.240')
+            ->call('setWeightMismatch', $weightChecklistId, true)
+            ->assertSet("checklistValues.{$weightChecklistId}", '0.240')
+            ->assertSee('id="qc-checklist-'.$weightChecklistId.'"', false)
+            ->assertSee('Alasan ketidaksesuaian')
+            ->call('saveInspection', 'approved')
+            ->assertHasErrors(["checklistNotes.{$weightChecklistId}" => 'required'])
+            ->set("checklistNotes.{$weightChecklistId}", 'Berat aktual tidak sesuai standar')
+            ->call('saveInspection', 'rejected')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'result_status' => 'rejected',
+            'rejection_reason' => 'Berat Emas: Berat aktual tidak sesuai standar',
+        ]);
+        $this->assertDatabaseHas('buyback_items', [
+            'item_id' => $itemId,
+            'item_status' => 'rejected',
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'fail',
+            'manual_value' => '0.240',
+            'notes' => 'Berat aktual tidak sesuai standar',
+        ]);
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk()
+            ->assertSee('Berat aktual tidak sesuai standar');
+
+        $this->get(CompleteBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertOk();
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(CompleteBuyback::class)
+            ->call('completeTransaction');
+
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'transaction_status' => 'completed',
+        ]);
+    }
+
+    public function test_inspection_saves_custom_checklist_items_from_master_data(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-CUSTOM-ITEM',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $customCheckboxId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Kondisi segel',
+            'input_type' => 'checkbox',
+            'is_required' => true,
+            'display_order' => 30,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        $customNumberId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Nilai hasil uji',
+            'input_type' => 'number',
+            'is_required' => true,
+            'display_order' => 40,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        $optionalCheckboxId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Catatan kemasan tambahan',
+            'input_type' => 'checkbox',
+            'is_required' => false,
+            'display_order' => 50,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        $customSelectId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Kondisi kemasan segel',
+            'input_type' => 'select',
+            'response_options' => json_encode([
+                ['label' => 'Segel baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
+                ['label' => 'Segel rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kerusakan'],
+                ['label' => 'Segel tidak ada', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan tidak ada'],
+            ]),
+            'is_required' => true,
+            'display_order' => 60,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->set("checklistValues.{$bullionChecklistId}", 'present')
+            ->set("checklistValues.{$weightChecklistId}", '1.000')
+            ->set("weightConditions.{$weightChecklistId}", 'matching')
+            ->call('setCheckboxChecklistValue', $customCheckboxId, '1')
+            ->set("checklistValues.{$customNumberId}", '99.500')
+            ->assertSee('qc-matrix-table', false)
+            ->assertSee('Segel baik')
+            ->call('setSelectChecklistValue', $customSelectId, 'Segel rusak')
+            ->assertSee('Alasan kerusakan')
+            ->set("checklistNotes.{$customSelectId}", 'Catatan sementara')
+            ->call('setSelectChecklistValue', $customSelectId, 'Segel tidak ada')
+            ->assertSet("checklistNotes.{$customSelectId}", '')
+            ->assertSee('Alasan tidak ada')
+            ->call('saveInspection', 'approved')
+            ->assertHasErrors(["checklistNotes.{$customSelectId}" => 'required'])
+            ->set("checklistNotes.{$customSelectId}", 'Segel tidak ditemukan')
+            ->call('saveInspection', 'rejected')
+            ->assertHasNoErrors()
+            ->assertSee('Kondisi kemasan segel')
+            ->assertSee('Nilai hasil uji')
+            ->assertSee('Segel tidak ada')
+            ->assertSee('Segel tidak ditemukan')
+            ->call('openInspection', $itemId)
+            ->assertSet("checklistValues.{$customSelectId}", 'Segel tidak ada')
+            ->assertSet("checklistNotes.{$customSelectId}", 'Segel tidak ditemukan');
+
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $customCheckboxId,
+            'checklist_name_snapshot' => 'Kondisi segel',
+            'result' => 'pass',
+            'manual_value' => null,
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $customNumberId,
+            'checklist_name_snapshot' => 'Nilai hasil uji',
+            'result' => 'measured',
+            'manual_value' => '99.500',
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $optionalCheckboxId,
+            'result' => 'skipped',
+            'manual_value' => null,
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $customSelectId,
+            'checklist_name_snapshot' => 'Kondisi kemasan segel',
+            'result' => 'fail',
+            'response_value' => 'Segel tidak ada',
+            'notes' => 'Segel tidak ditemukan',
+            'manual_value' => null,
+        ]);
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'result_status' => 'rejected',
+            'rejection_reason' => 'Kondisi kemasan segel: Segel tidak ditemukan',
+        ]);
+        $this->assertDatabaseHas('buyback_items', [
+            'item_id' => $itemId,
+            'item_status' => 'rejected',
+        ]);
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk()
+            ->assertSee('Kondisi kemasan segel')
+            ->assertSee('Segel tidak ada')
+            ->assertSee('Segel tidak ditemukan');
+    }
+
+    public function test_weight_measurement_defaults_to_matching_unless_mismatch_is_checked(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-VALIDATION-ITEM',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->set("checklistValues.{$bullionChecklistId}", 'present')
+            ->call('saveInspection', 'approved')
+            ->assertHasErrors(["checklistValues.{$weightChecklistId}" => 'required'])
+            ->set("checklistValues.{$weightChecklistId}", '1.000')
+            ->call('saveInspection', 'approved')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'result_status' => 'approved',
+        ]);
+    }
+
+    public function test_inspection_rejects_an_item_when_bullion_protect_fails_and_keeps_the_finding(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-REJECT-ITEM',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->set("checklistValues.{$bullionChecklistId}", 'missing')
+            ->set("checklistNotes.{$bullionChecklistId}", 'BullionProtect tidak ditemukan')
+            ->set("checklistValues.{$weightChecklistId}", '1.000')
+            ->set("weightConditions.{$weightChecklistId}", 'matching')
+            ->assertSee('Ringkasan checklist QC')
+            ->assertDontSee('Rekomendasi nilai QC')
+            ->call('saveInspection', 'rejected')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'result_status' => 'rejected',
+            'rejection_reason' => 'BullionProtect: BullionProtect tidak ditemukan',
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_name_snapshot' => 'BullionProtect',
+            'result' => 'fail',
+            'notes' => 'BullionProtect tidak ditemukan',
+        ]);
+        $this->assertDatabaseHas('buyback_items', [
+            'item_id' => $itemId,
+            'item_status' => 'rejected',
+        ]);
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk()
+            ->assertSee('Ditolak')
+            ->assertSee('Tidak sesuai')
+            ->assertSee('BullionProtect tidak ditemukan');
+
+        $this->get(CompleteBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertOk()
+            ->assertSee('keputusan akhir sudah ditetapkan oleh petugas');
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(CompleteBuyback::class)
+            ->call('completeTransaction');
+
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'transaction_status' => 'completed',
+        ]);
+
+        $this->get('/admin/buyback-transactions')
+            ->assertOk()
+            ->assertSee('1 barang ditolak');
+    }
+
+    public function test_item_with_another_failed_checklist_is_rejected_and_can_proceed_to_completion(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-OTHER-FAILURE',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        DB::table('inspection_checklists')->insert([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Kondisi kemasan',
+            'description' => 'Pastikan kemasan dalam kondisi baik.',
+            'input_type' => 'checkbox',
+            'is_required' => true,
+            'display_order' => 15,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        $packagingChecklistId = $this->checklistId($goldTypeId, 'Kondisi kemasan');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->set("checklistValues.{$bullionChecklistId}", 'present')
+            ->set("checklistValues.{$weightChecklistId}", '1.000')
+            ->set("weightConditions.{$weightChecklistId}", 'matching')
+            ->set("checklistValues.{$packagingChecklistId}", false)
+            ->call('saveInspection', 'rejected')
+            ->assertHasNoErrors();
+
+        $this->get(CompleteBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertOk()
+            ->assertSee('keputusan akhir sudah ditetapkan oleh petugas');
+
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'result_status' => 'rejected',
+            'rejection_reason' => 'Kondisi kemasan',
+        ]);
+        $this->assertDatabaseHas('buyback_items', [
+            'item_id' => $itemId,
+            'item_status' => 'rejected',
+        ]);
+
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'transaction_status' => 'received',
+        ]);
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(CompleteBuyback::class)
+            ->call('completeTransaction');
+
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'transaction_status' => 'completed',
+        ]);
+    }
+
+    public function test_qc_approval_choice_controls_status_even_when_a_checklist_fails(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-APPROVED-WITH-FINDING',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $packagingChecklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Kondisi kemasan',
+            'input_type' => 'checkbox',
+            'is_required' => true,
+            'display_order' => 15,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->set("checklistValues.{$bullionChecklistId}", 'present')
+            ->set("checklistValues.{$weightChecklistId}", '1.000')
+            ->set("weightConditions.{$weightChecklistId}", 'matching')
+            ->set("checklistValues.{$packagingChecklistId}", false)
+            ->call('saveInspection', 'approved')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'result_status' => 'approved',
+            'rejection_reason' => null,
+        ]);
+        $this->assertDatabaseHas('buyback_items', [
+            'item_id' => $itemId,
+            'item_status' => 'approved',
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $packagingChecklistId,
+            'result' => 'fail',
+        ]);
+    }
+
+    public function test_inspection_page_forbids_users_without_inspection_permission(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-FORBIDDEN-ITEM',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $user = User::query()->where('email', 'panel-active@example.test')->firstOrFail();
+        $role = AccessRole::findOrCreate('Read Only Test', 'web');
+        $role->syncPermissions(['dashboard.view']);
+        $user->syncRoles($role);
+        $this->actingAs($user);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(InspectBuyback::getUrl([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ]))->assertForbidden();
+    }
+
+    public function test_user_with_buyback_inspection_permission_can_access_inspection_page(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-ALLOWED-ITEM',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $user = User::query()->where('email', 'panel-active@example.test')->firstOrFail();
+        $role = AccessRole::findOrCreate('QC Inspector Access Test', 'web');
+        $role->syncPermissions(['buyback.inspect']);
+        $user->syncRoles($role);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($user)
+            ->get(InspectBuyback::getUrl([
+                'transaction' => $transactionId,
+                'item' => $itemId,
+            ]))
+            ->assertOk()
+            ->assertSee('Pemeriksaan Emas');
+    }
+
+    public function test_qr_scanning_stays_on_verification_until_the_item_target_is_reached(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        app(GoldTypeSeeder::class)->run();
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update([
+                'gold_type_id' => $goldTypeId,
+                'expected_item_count' => 2,
+            ]);
+
+        config([
+            'services.qrem.url' => 'https://qremasku.hrta-dev.com/api/get/item/by_link',
+            'services.qrem.username' => 'testAPI',
+            'services.qrem.api_key' => 'test-api-key',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'qremasku.hrta-dev.com/api/get/item/by_link' => Http::response([
+                'status' => '200',
+                'message' => 'Success',
+                'data' => [
+                    'item_qr' => [
+                        'link' => 'q.hrta-dev.com/2qrvUEOX',
+                        'kode_produksi' => 'BDRCeMuKl',
+                        'gramasi' => '0.25',
+                        'produk_nama' => 'EmasKU - 0.25 gr, BSI, Regular, Green',
+                        'collection' => 'Custom Bullion',
+                        'series' => 'Custom',
+                        'sku' => 'GBCLK-25B002/01-99',
+                        'kode_item_core' => '86811250007-1',
+                    ],
+                ],
+            ]),
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $component = Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->set('barcodeInput', 'https://q.hrta-dev.com/2qrvUEOX')
+            ->call('scanManual')
+            ->assertNoRedirect()
+            ->assertSet('qresWasVerified', true)
+            ->assertSee('1 dari 2 barang');
+
+        $component->call('verifyQR', 'q.hrta-dev.com/QR-SECOND-ITEM');
+
+        $itemId = (int) DB::table('buyback_items')
+            ->where('transaction_id', $transactionId)
+            ->where('qr_link_snapshot', 'q.hrta-dev.com/QR-SECOND-ITEM')
+            ->value('item_id');
+
+        $component
+            ->assertRedirect(InspectBuyback::getUrl([
+                'transaction' => $transactionId,
+                'item' => $itemId,
+            ]))
+            ->assertSet('qresWasVerified', true)
+            ->assertSet('barcodeWasRecognized', true)
+            ->assertSet('verifiedGoldInfo.product_name', 'EmasKU - 0.25 gr, BSI, Regular, Green');
+
+        Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
+            && $request->url() === 'https://qremasku.hrta-dev.com/api/get/item/by_link'
+            && $request->hasHeader('Content-Type', 'application/x-www-form-urlencoded')
+            && $request->data()['link'] === 'q.hrta-dev.com/2qrvUEOX');
+        Http::assertNotSent(fn (ClientRequest $request): bool => str_contains($request->url(), '/view/'));
+
+        $this->assertDatabaseHas('buyback_items', [
+            'transaction_id' => $transactionId,
+            'identification_method' => 'qr_link',
+            'identification_code' => '86811250007-1',
+            'qr_link_snapshot' => 'q.hrta-dev.com/2qrvUEOX',
+            'production_code_snapshot' => 'BDRCeMuKl',
+            'sku_snapshot' => 'GBCLK-25B002/01-99',
+            'weight_snapshot' => '0.250',
+            'purity_snapshot' => null,
+            'item_status' => 'pending',
+        ]);
+        $this->assertDatabaseHas('buyback_items', [
+            'transaction_id' => $transactionId,
+            'qr_link_snapshot' => 'q.hrta-dev.com/QR-SECOND-ITEM',
+            'item_status' => 'pending',
+        ]);
+    }
+
+    public function test_hardware_scanner_mode_redirects_to_qc_when_qr_reaches_item_target(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update([
+                'gold_type_id' => null,
+                'expected_item_count' => 2,
+            ]);
+        $now = now();
+        $microMintedId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Micro Minted',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        $kilobarId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Kilobar',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        DB::table('buyback_transaction_type_targets')->insert([
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $microMintedId,
+                'quantity' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $kilobarId,
+                'quantity' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+        ]);
+        config([
+            'services.qrem.url' => 'https://qremasku.hrta-dev.com/api/get/item/by_link',
+            'services.qrem.username' => 'testAPI',
+            'services.qrem.api_key' => 'test-api-key',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'qremasku.hrta-dev.com/api/get/item/by_link' => Http::response([
+                'status' => '200',
+                'message' => 'Success',
+                'data' => [
+                    'item_qr' => [
+                        'link' => 'q.hrta-dev.com/2qrvUEOX',
+                        'kode_produksi' => 'BDRCeMuKl',
+                        'gramasi' => '0.25',
+                        'produk_nama' => 'EmasKU 0.25 gr',
+                        'kode_item_core' => '86811250007-1',
+                    ],
+                ],
+            ]),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $verification = Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', 'q.hrta-dev.com/2qrvUEOX', 'hardware')
+            ->assertSet('scanMode', 'hardware')
+            ->assertSet('qresWasVerified', true);
+
+        $itemId = (int) DB::table('buyback_items')
+            ->where('transaction_id', $transactionId)
+            ->value('item_id');
+
+        $verification->assertRedirect(InspectBuyback::getUrl([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+            'scan_mode' => 'hardware',
+        ]));
+
+        $this->assertDatabaseHas('buyback_items', [
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $microMintedId,
+            'identification_method' => 'qr_link',
+            'qr_link_snapshot' => 'q.hrta-dev.com/2qrvUEOX',
+            'item_status' => 'pending',
+        ]);
+    }
+
+    public function test_different_qr_links_are_saved_as_separate_items_when_qrem_returns_same_core_code(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        app(GoldTypeSeeder::class)->run();
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update([
+                'gold_type_id' => $goldTypeId,
+                'expected_item_count' => 2,
+            ]);
+        config([
+            'services.qrem.url' => 'https://qremasku.hrta-dev.com/api/get/item/by_link',
+            'services.qrem.username' => 'testAPI',
+            'services.qrem.api_key' => 'test-api-key',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'qremasku.hrta-dev.com/api/get/item/by_link' => Http::response([
+                'status' => '200',
+                'message' => 'Success',
+                'data' => [
+                    'item_qr' => [
+                        'kode_item_core' => 'CORE-SHARED-001',
+                        'kode_produksi' => 'PROD-SHARED-001',
+                        'gramasi' => '0.25',
+                        'produk_nama' => 'EmasKU 0.25 gr',
+                    ],
+                ],
+            ]),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('verifyQR', 'q.hrta-dev.com/QR-FIRST-001')
+            ->assertSet('qresWasVerified', true)
+            ->assertNoRedirect();
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('verifyQR', 'q.hrta-dev.com/QR-SECOND-002')
+            ->assertSet('qresWasVerified', true)
+            ->assertRedirect(InspectBuyback::getUrl([
+                'transaction' => $transactionId,
+                'item' => DB::table('buyback_items')->where('qr_link_snapshot', 'q.hrta-dev.com/QR-SECOND-002')->value('item_id'),
+            ]));
+
+        $this->assertDatabaseCount('buyback_items', 2);
+        $this->assertDatabaseHas('buyback_items', [
+            'transaction_id' => $transactionId,
+            'identification_code' => 'CORE-SHARED-001',
+            'qr_link_snapshot' => 'q.hrta-dev.com/QR-FIRST-001',
+        ]);
+        $this->assertDatabaseHas('buyback_items', [
+            'transaction_id' => $transactionId,
+            'identification_code' => 'CORE-SHARED-001',
+            'qr_link_snapshot' => 'q.hrta-dev.com/QR-SECOND-002',
+        ]);
+    }
+
+    public function test_scanning_the_same_qr_link_again_is_rejected(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update([
+                'gold_type_id' => $goldTypeId,
+                'expected_item_count' => 2,
+            ]);
+        config([
+            'services.qrem.url' => 'https://qremasku.hrta-dev.com/api/get/item/by_link',
+            'services.qrem.username' => 'testAPI',
+            'services.qrem.api_key' => 'test-api-key',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'qremasku.hrta-dev.com/api/get/item/by_link' => Http::response([
+                'status' => '200',
+                'message' => 'Success',
+                'data' => [
+                    'item_qr' => [
+                        'kode_item_core' => 'CORE-SHARED-001',
+                        'produk_nama' => 'EmasKU 0.25 gr',
+                    ],
+                ],
+            ]),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('verifyQR', 'https://q.hrta-dev.com/QR-SAME-001')
+            ->assertSet('qresWasVerified', true)
+            ->assertNoRedirect();
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('verifyQR', 'q.hrta-dev.com/QR-SAME-001')
+            ->assertSet('qresWasVerified', false)
+            ->assertSet('qresStatus', 'QR q.hrta-dev.com/QR-SAME-001 sudah ada di transaksi ini.');
+
+        Http::assertSentCount(1);
+        $this->assertDatabaseCount('buyback_items', 1);
+    }
+
+    public function test_scanning_a_qr_after_expected_item_count_does_not_call_qrem(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update([
+                'gold_type_id' => $goldTypeId,
+                'expected_item_count' => 1,
+            ]);
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'ALREADY-SCANNED-001',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        config([
+            'services.qrem.url' => 'https://qremasku.hrta-dev.com/api/get/item/by_link',
+            'services.qrem.username' => 'testAPI',
+            'services.qrem.api_key' => 'test-api-key',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'qremasku.hrta-dev.com/api/get/item/by_link' => Http::response(['status' => '200']),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('verifyQR', 'q.hrta-dev.com/another-item')
+            ->assertSet('qresWasVerified', false)
+            ->assertSet('qresStatus', 'Jumlah barang yang dipindai sudah mencapai target transaksi.');
+
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('buyback_items', 1);
+    }
+
+    public function test_scanning_qr_without_api_key_shows_configuration_error_without_request(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+
+        config([
+            'services.qrem.url' => 'https://qremasku.hrta-dev.com/api/get/item/by_link',
+            'services.qrem.username' => 'testAPI',
+            'services.qrem.api_key' => null,
+        ]);
+        Http::preventStrayRequests();
+        Http::fake();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('verifyQR', 'q.hrta-dev.com/2qrvUEOX')
+            ->assertSet(
+                'qresStatus',
+                'API key QREM belum diatur. Isi QREM_API_KEY di .env lalu jalankan php artisan config:clear.',
+            )
+            ->assertSet('qresWasVerified', false);
+
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('buyback_items', 0);
+    }
+
+    public function test_scanning_qr_when_qrem_is_unreachable_shows_a_helpful_verification_error(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+
+        config([
+            'services.qrem.url' => 'https://qremasku.hrta-dev.com/api/get/item/by_link',
+            'services.qrem.username' => 'testAPI',
+            'services.qrem.api_key' => 'test-api-key',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'qremasku.hrta-dev.com/api/get/item/by_link' => Http::failedConnection(),
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('verifyQR', 'q.hrta-dev.com/2qrvUEOX')
+            ->assertSet(
+                'qresStatus',
+                'Periksa kembali QR yang dimasukkan. Jika QR sudah benar, periksa koneksi server lalu coba lagi.',
+            )
+            ->assertSet('qresWasVerified', false)
+            ->assertDispatched('sweet-alert', fn (string $event, array $params): bool => $params['title'] === 'QR tidak dapat diverifikasi'
+                && $params['text'] === 'Periksa kembali QR yang dimasukkan. Jika QR sudah benar, periksa koneksi server lalu coba lagi.');
+
+        Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
+            && $request->url() === 'https://qremasku.hrta-dev.com/api/get/item/by_link');
+        $this->assertDatabaseCount('buyback_items', 0);
+    }
+
+    public function test_scanning_an_unknown_qr_shows_a_clear_not_found_error(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        config([
+            'services.qrem.url' => 'https://qremasku.hrta-dev.com/api/get/item/by_link',
+            'services.qrem.username' => 'testAPI',
+            'services.qrem.api_key' => 'test-api-key',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'qremasku.hrta-dev.com/api/get/item/by_link' => Http::response([
+                'status' => '404',
+                'message' => 'Item not found',
+            ], 404),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('verifyQR', 'q.hrta-dev.com/QR-SALAH')
+            ->assertSet('qresStatus', 'QR code tidak ditemukan. Pastikan QR yang dimasukkan benar.')
+            ->assertSet('qresWasVerified', false)
+            ->assertDispatched('sweet-alert', fn (string $event, array $params): bool => $params['title'] === 'QR tidak ditemukan'
+                && $params['text'] === 'QR code tidak ditemukan. Pastikan QR yang dimasukkan benar.');
+
+        $this->assertDatabaseCount('buyback_items', 0);
+    }
+
+    public function test_scanning_qr_outside_reception_target_shows_a_clear_target_error(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        DB::table('buyback_transaction_type_targets')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'quantity' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        config([
+            'services.qrem.url' => 'https://qremasku.hrta-dev.com/api/get/item/by_link',
+            'services.qrem.username' => 'testAPI',
+            'services.qrem.api_key' => 'test-api-key',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'qremasku.hrta-dev.com/api/get/item/by_link' => Http::response([
+                'status' => '200',
+                'message' => 'Success',
+                'data' => [
+                    'item_qr' => [
+                        'gramasi' => '0.25',
+                        'produk_nama' => 'EmasKU 0.25 gr',
+                    ],
+                ],
+            ]),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('verifyQR', 'q.hrta-dev.com/QR-DI-LUAR-TARGET')
+            ->assertSet('qresStatus', 'Jenis atau berat pada QR ini tidak sesuai dengan target penerimaan, atau jumlah target untuk jenis tersebut sudah terpenuhi. Periksa kembali QR dan target barang.')
+            ->assertSet('qresWasVerified', false)
+            ->assertDispatched('sweet-alert', fn (string $event, array $params): bool => $params['title'] === 'QR tidak dapat ditambahkan');
+
+        $this->assertDatabaseCount('buyback_items', 0);
+    }
+
+    public function test_usb_scanner_code_submitted_from_manual_input_adds_the_catalog_product(): void
+    {
+        [$transactionId, $barcode, $productId] = $this->createScannerTransaction(withProduct: true);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->set('barcodeInput', $barcode)
+            ->call('scanManual')
+            ->assertHasNoErrors()
+            ->assertSet('barcodeWasRecognized', true);
+
+        $this->assertDatabaseHas('buyback_items', [
+            'transaction_id' => $transactionId,
+            'gold_product_id' => $productId,
+            'identification_code' => $barcode,
+        ]);
+    }
+
+    public function test_unrecognized_barcode_does_not_add_a_transaction_item(): void
+    {
+        $transactionId = $this->createScannerTransaction();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', 'UNKNOWN-001')
+            ->assertSet('scanStatus', 'Barcode UNKNOWN-001 tidak ditemukan di katalog produk Micro Goldbar atau Small Goldbar.')
+            ->assertSet('barcodeWasRecognized', false)
+            ->assertDontSee('Pengecekan manual')
+            ->assertDontSee('Konfirmasi Identitas &amp; Lanjut QC', false);
+
+        $this->assertDatabaseCount('buyback_items', 0);
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'expected_item_count' => 0,
+            'transaction_status' => 'received',
+        ]);
+    }
+
+    public function test_scanned_item_type_is_determined_by_its_weight(): void
+    {
+        [$transactionId, $barcode, $productId, $mintedId] = $this->createScannerTransaction(withProduct: true);
+        $now = now();
+        $microMintedId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Micro Minted',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        $kilobarId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Kilobar',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        DB::table('buyback_transaction_type_targets')->insert([
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $mintedId,
+                'quantity' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $microMintedId,
+                'quantity' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $kilobarId,
+                'quantity' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+        ]);
+
+        $transaction = BuybackTransaction::query()->findOrFail($transactionId);
+        foreach ([
+            ['weight' => 0.1, 'gold_type_id' => $microMintedId],
+            ['weight' => 0.25, 'gold_type_id' => $microMintedId],
+            ['weight' => 0.5, 'gold_type_id' => $mintedId],
+            ['weight' => 100, 'gold_type_id' => $mintedId],
+            ['weight' => 125, 'gold_type_id' => $kilobarId],
+            ['weight' => 1000, 'gold_type_id' => $kilobarId],
+        ] as $case) {
+            $this->assertSame(
+                $case['gold_type_id'],
+                $transaction->resolveGoldTypeIdForNextScannedItem(weight: $case['weight']),
+            );
+        }
+        $this->assertNull($transaction->resolveGoldTypeIdForNextScannedItem(weight: 0.099));
+        $this->assertNull($transaction->resolveGoldTypeIdForNextScannedItem(weight: 0.251));
+        $this->assertNull($transaction->resolveGoldTypeIdForNextScannedItem(weight: 0.499));
+        $this->assertNull($transaction->resolveGoldTypeIdForNextScannedItem(weight: 100.001));
+        $this->assertNull($transaction->resolveGoldTypeIdForNextScannedItem(weight: 124.999));
+        $this->assertNull($transaction->resolveGoldTypeIdForNextScannedItem(weight: 1000.001));
+
+        DB::table('gold_products')
+            ->where('gold_product_id', $productId)
+            ->update(['weight' => '0.250']);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', $barcode)
+            ->assertSet('barcodeWasRecognized', true)
+            ->assertSet('scanStatus', "Barcode {$barcode} dikenali — Micro Goldbar.");
+
+        $this->assertDatabaseHas('buyback_items', [
+            'transaction_id' => $transactionId,
+            'gold_product_id' => $productId,
+            'gold_type_id' => $microMintedId,
+            'weight_snapshot' => '0.250',
+        ]);
+
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $mintedId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'LEGACY-MINTED-0.250',
+            'weight_snapshot' => '0.250',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->assertSeeInOrder([
+                'LEGACY-MINTED-0.250',
+                'Micro Goldbar',
+                '0,250 g',
+            ])
+            ->assertDontSee('LEGACY-MINTED-0.250</strong> Minted', false);
+    }
+
+    public function test_scan_page_accepts_minted_and_micro_minted_but_not_kilobar(): void
+    {
+        [$transactionId, , , $mintedId] = $this->createScannerTransaction(withProduct: true);
+        $now = now();
+        $microMintedId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Micro Minted',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        $kilobarId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Kilobar',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 3, 'gold_type_id' => null]);
+        DB::table('buyback_transaction_type_targets')->insert([
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $mintedId,
+                'quantity' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $microMintedId,
+                'quantity' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'transaction_id' => $transactionId,
+                'gold_type_id' => $kilobarId,
+                'quantity' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+        ]);
+        $microMintedBarcode = '8997215001843';
+        $kilobarBarcode = '8997215001844';
+        foreach ([
+            [$microMintedId, $microMintedBarcode, 'PROD-MICRO-001'],
+            [$kilobarId, $kilobarBarcode, 'PROD-KILOBAR-001'],
+        ] as [$goldTypeId, $barcode, $productionCode]) {
+            DB::table('gold_products')->insert([
+                'gold_type_id' => $goldTypeId,
+                'barcode_value' => $barcode,
+                'production_code' => $productionCode,
+                'status' => 'active',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', '8997215001842', 'hardware')
+            ->assertNoRedirect()
+            ->assertSet('barcodeWasRecognized', true);
+        $this->assertSame(
+            $microMintedId,
+            BuybackTransaction::query()->findOrFail($transactionId)->resolveGoldTypeIdForNextScannedItem(),
+        );
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', $microMintedBarcode, 'hardware')
+            ->assertRedirect(InspectBuyback::getUrl([
+                'transaction' => $transactionId,
+                'item' => DB::table('buyback_items')
+                    ->where('transaction_id', $transactionId)
+                    ->where('identification_code', $microMintedBarcode)
+                    ->value('item_id'),
+                'scan_mode' => 'hardware',
+            ]))
+            ->assertSet('barcodeWasRecognized', true);
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', $kilobarBarcode, 'hardware')
+            ->assertSet('barcodeWasRecognized', false)
+            ->assertSee('QR terdeteksi sebagai Goldbar, tetapi jenis ini tidak sesuai dengan target penerimaan atau jumlah targetnya sudah terpenuhi. Periksa kembali QR dan target barang.')
+            ->assertDispatched('sweet-alert', fn (string $event, array $params): bool => $params['title'] === 'QR tidak dapat ditambahkan');
+
+        $this->assertDatabaseCount('buyback_items', 2);
+        $this->assertDatabaseHas('buyback_items', [
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $mintedId,
+            'identification_code' => '8997215001842',
+        ]);
+        $this->assertDatabaseHas('buyback_items', [
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $microMintedId,
+            'identification_code' => $microMintedBarcode,
+        ]);
+    }
+
+    public function test_manual_code_input_can_be_opened_from_the_scan_page(): void
+    {
+        $transactionId = $this->createScannerTransaction();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->assertSee('QR atau barcode tidak terbaca? Cari kode produk Micro Goldbar atau Small Goldbar.')
+            ->call('toggleManualCodeInput')
+            ->assertSet('manualCodeInputVisible', true)
+            ->assertSee('Cari kode QR / barcode')
+            ->assertSee('Cari');
+
+    }
+
+    public function test_duplicate_barcode_is_not_added_twice_to_one_transaction(): void
+    {
+        [$transactionId, $barcode] = $this->createScannerTransaction(withProduct: true);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', $barcode)
+            ->assertNoRedirect();
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanBarcode', $barcode)
+            ->assertSet('scanStatus', "Barcode {$barcode} sudah ada di transaksi ini.")
+            ->assertSet('barcodeWasRecognized', false);
+
+        $this->assertDatabaseCount('buyback_items', 1);
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'expected_item_count' => 0,
+        ]);
+    }
+
+    public function test_verification_page_rejects_an_invalid_transaction_query_parameter(): void
+    {
+        $this->signIn();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get('/admin/verifikasi-buyback')
+            ->assertNotFound();
+    }
+
+    public function test_reception_form_requires_channel_and_letter_number_before_saving(): void
+    {
+        $this->signIn();
+        $goldTypeIds = $this->createSupportedReceptionGoldTypes();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ReceiveBuybackTransaction::class)
+            ->fillForm([
+                'channel_id' => null,
+                'letter_number' => null,
+                'item_type_targets' => [[
+                    'quantity' => null,
+                    'gold_type_id' => null,
+                ]],
+            ])
+            ->call('save')
+            ->assertHasFormErrors([
+                'channel_id' => 'required',
+                'letter_number' => 'required',
+                'item_type_targets.0.quantity' => 'required',
+                'item_type_targets.0.gold_type_id' => 'required',
+            ]);
+
+        $this->assertDatabaseCount('buyback_transactions', 0);
+    }
+
+    public function test_reception_form_rejects_duplicate_letter_numbers_after_trimming_and_case_folding(): void
+    {
+        $this->signIn();
+        $goldTypeIds = $this->createSupportedReceptionGoldTypes();
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'BSI',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ReceiveBuybackTransaction::class)
+            ->fillForm([
+                'channel_id' => $channelId,
+                'received_date' => '2026-10-19',
+                'letter_number' => 'BSI/BB/DUPLICATE-001',
+                'item_type_targets' => [[
+                    'quantity' => 1,
+                    'gold_type_id' => $goldTypeIds['minted'],
+                ]],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        Livewire::test(ReceiveBuybackTransaction::class)
+            ->fillForm([
+                'channel_id' => $channelId,
+                'received_date' => '2026-10-19',
+                'letter_number' => '  bsi/bb/duplicate-001  ',
+                'item_type_targets' => [[
+                    'quantity' => 1,
+                    'gold_type_id' => $goldTypeIds['minted'],
+                ]],
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['letter_number']);
+
+        $this->assertDatabaseCount('buyback_transactions', 1);
+    }
+
+    public function test_reception_form_rejects_a_zero_item_count(): void
+    {
+        $this->signIn();
+
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'BSI',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Minted',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        $this->createSupportedReceptionGoldTypes();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ReceiveBuybackTransaction::class)
+            ->fillForm([
+                'channel_id' => $channelId,
+                'received_date' => '2026-10-19',
+                'letter_number' => 'BSI/BB/INVALID-COUNT',
+                'item_type_targets' => [[
+                    'quantity' => 0,
+                    'gold_type_id' => $goldTypeId,
+                ]],
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['item_type_targets.0.quantity' => 'min']);
+
+        $this->assertDatabaseCount('buyback_transactions', 0);
+    }
+
+    public function test_reception_form_saves_item_counts_by_gold_type(): void
+    {
+        $this->signIn();
+        $goldTypeIds = $this->createSupportedReceptionGoldTypes();
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'BSI',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ReceiveBuybackTransaction::class)
+            ->assertSee('Tambah tipe barang')
+            ->fillForm([
+                'channel_id' => $channelId,
+                'received_date' => '2026-10-19',
+                'letter_number' => 'BSI/BB/MULTI-TYPE',
+                'item_type_targets' => [
+                    ['quantity' => 2, 'gold_type_id' => $goldTypeIds['minted']],
+                    ['quantity' => 3, 'gold_type_id' => $goldTypeIds['micro minted']],
+                    ['quantity' => 1, 'gold_type_id' => $goldTypeIds['kilobar']],
+                ],
+            ])
+            ->assertSee('Hapus tipe barang')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $transactionId = (int) DB::table('buyback_transactions')->value('transaction_id');
+
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'expected_item_count' => 6,
+            'gold_type_id' => null,
+        ]);
+        $this->assertDatabaseHas('buyback_transaction_type_targets', [
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeIds['minted'],
+            'quantity' => 2,
+        ]);
+        $this->assertDatabaseHas('buyback_transaction_type_targets', [
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeIds['micro minted'],
+            'quantity' => 3,
+        ]);
+        $this->assertDatabaseHas('buyback_transaction_type_targets', [
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeIds['kilobar'],
+            'quantity' => 1,
+        ]);
+    }
+
+    public function test_transaction_resource_does_not_offer_creation_or_a_create_route(): void
+    {
+        $user = $this->createUser('active');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($user)
+            ->get('/admin/buyback-transactions')
+            ->assertOk()
+            ->assertDontSee('New buyback transaction')
+            ->assertDontSee('Create buyback transaction');
+
+        $this->get('/admin/buyback-transactions/create')->assertNotFound();
+    }
+
+    private function createUser(string $status): User
+    {
+        $now = now();
+        $department = Department::query()->firstOrCreate(
+            ['department_name' => 'Operations'],
+            ['status' => 'active'],
+        );
+        $role = Role::query()->firstOrCreate(
+            ['role_name' => 'Administrator'],
+            ['status' => 'active'],
+        );
+
+        if (! AccessPermission::query()->exists()) {
+            app(PermissionRoleSeeder::class)->run();
+        }
+
+        $user = User::query()->create([
+            'department_id' => $department->department_id,
+            'role_id' => $role->role_id,
+            'full_name' => 'Panel Test User',
+            'email' => "panel-{$status}@example.test",
+            'password_hash' => 'test-password',
+            'status' => $status,
+        ]);
+
+        $user->assignRole('Administrator');
+
+        return $user;
+    }
+
+    private function signIn(): User
+    {
+        $user = User::query()->where('email', 'panel-active@example.test')->first()
+            ?? $this->createUser('active');
+
+        $this->actingAs($user);
+
+        return $user;
+    }
+
+    private function checklistId(int $goldTypeId, string $checklistName): int
+    {
+        return (int) DB::table('inspection_checklists')
+            ->where('gold_type_id', $goldTypeId)
+            ->where('checklist_name', $checklistName)
+            ->value('checklist_id');
+    }
+
+    /**
+     * @return array{0: User, 1: int, 2: int, 3: int}
+     */
+    private function createTransactionWithApprovedAndPendingItems(User $user): void
+    {
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Retail',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Ring',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        $transactionId = DB::table('buyback_transactions')->insertGetId([
+            'transaction_number' => 'BB-20261015-001',
+            'channel_id' => $channelId,
+            'created_by' => $user->user_id,
+            'received_date' => '2026-10-15',
+            'letter_number' => 'LETTER-001',
+            'expected_item_count' => 2,
+            'transaction_status' => 'completed',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'transaction_id');
+        $approvedItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'RING-001',
+            'weight_snapshot' => '10.500',
+            'item_status' => 'approved',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'item_id');
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'RING-002',
+            'weight_snapshot' => '5.250',
+            'item_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $rejectedItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'RING-003',
+            'weight_snapshot' => '2.500',
+            'item_status' => 'rejected',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'item_id');
+        DB::table('inspections')->insert([
+            'item_id' => $approvedItemId,
+            'inspected_by' => $user->user_id,
+            'result_status' => 'approved',
+            'inspected_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        DB::table('inspections')->insert([
+            'item_id' => $rejectedItemId,
+            'inspected_by' => $user->user_id,
+            'result_status' => 'rejected',
+            'inspected_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+    }
+
+    /**
+     * @return array{0: int, 1?: string, 2?: int, 3?: int}
+     */
+    private function createScannerTransaction(bool $withProduct = false): array
+    {
+        $this->signIn();
+
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'BSI',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $transactionId = DB::table('buyback_transactions')->insertGetId([
+            'transaction_number' => 'BB-20261019-SCAN-001',
+            'channel_id' => $channelId,
+            'created_by' => null,
+            'received_date' => '2026-10-19',
+            'letter_number' => 'BSI/BB/SCAN-001',
+            'expected_item_count' => 0,
+            'transaction_status' => 'received',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'transaction_id');
+
+        if (! $withProduct) {
+            return [$transactionId];
+        }
+
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Minted',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        $barcode = '8997215001842';
+        $productId = DB::table('gold_products')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'barcode_value' => $barcode,
+            'production_code' => 'PROD-SCAN-001',
+            'ema_code' => 'EMA-SCAN-001',
+            'weight' => '12.500',
+            'authenticity_status' => 'Minted',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_product_id');
+
+        return [$transactionId, $barcode, $productId, $goldTypeId];
+    }
+
+    /**
+     * @return array{minted: int, 'micro minted': int, kilobar: int}
+     */
+    private function createSupportedReceptionGoldTypes(): array
+    {
+        $goldTypeIds = [];
+        $now = now();
+
+        foreach ([
+            'minted' => 'Minted',
+            'micro minted' => 'Micro Minted',
+            'kilobar' => 'Kilobar',
+        ] as $key => $name) {
+            $goldTypeIds[$key] = DB::table('gold_types')
+                ->whereRaw('LOWER(type_name) = ?', [$key])
+                ->value('gold_type_id');
+
+            if ($goldTypeIds[$key] === null) {
+                $goldTypeIds[$key] = DB::table('gold_types')->insertGetId([
+                    'type_name' => $name,
+                    'status' => 'active',
+                    'minimum_weight' => match ($key) {
+                        'micro minted' => 0.1,
+                        'minted' => 0.5,
+                        'kilobar' => 125,
+                    },
+                    'maximum_weight' => match ($key) {
+                        'micro minted' => 0.25,
+                        'minted' => 100,
+                        'kilobar' => 1000,
+                    },
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ], 'gold_type_id');
+            }
+
+            $goldTypeIds[$key] = (int) $goldTypeIds[$key];
+        }
+
+        return $goldTypeIds;
+    }
+}
