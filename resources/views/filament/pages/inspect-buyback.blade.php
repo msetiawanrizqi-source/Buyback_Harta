@@ -164,7 +164,6 @@
                         <option value="all">Semua status</option>
                         <option value="approved">Lolos</option>
                         <option value="rejected">Ditolak</option>
-                        <option value="pending">Belum diperiksa</option>
                     </select>
                 </label>
                 <label class="qc-search-field">

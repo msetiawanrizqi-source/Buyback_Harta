@@ -3525,11 +3525,37 @@ class FilamentDashboardTest extends TestCase
                 '<td>EMA-KILOBAR-TABLE</td>',
             ], false);
 
-        Livewire::withQueryParams([
+        $inspectionPage = Livewire::withQueryParams([
             'transaction' => $transactionId,
             'item' => $kilobarItemId,
         ])
-            ->test(InspectBuyback::class)
+            ->test(InspectBuyback::class);
+        $mintedFilterMarkup = [];
+        $kilobarFilterMarkup = [];
+
+        $this->assertSame(
+            1,
+            preg_match(
+                '/<select[^>]*wire:model\.live="mintedStatusFilter"[^>]*>(.*?)<\/select>/s',
+                $inspectionPage->html(),
+                $mintedFilterMarkup,
+            ),
+        );
+        $this->assertStringContainsString('<option value="all">Semua status</option>', $mintedFilterMarkup[1]);
+        $this->assertStringContainsString('<option value="approved">Lolos</option>', $mintedFilterMarkup[1]);
+        $this->assertStringContainsString('<option value="rejected">Ditolak</option>', $mintedFilterMarkup[1]);
+        $this->assertStringNotContainsString('<option value="pending">Belum diperiksa</option>', $mintedFilterMarkup[1]);
+        $this->assertSame(
+            1,
+            preg_match(
+                '/<select[^>]*wire:model\.live="kilobarStatusFilter"[^>]*>(.*?)<\/select>/s',
+                $inspectionPage->html(),
+                $kilobarFilterMarkup,
+            ),
+        );
+        $this->assertStringContainsString('<option value="pending">Belum diperiksa</option>', $kilobarFilterMarkup[1]);
+
+        $inspectionPage
             ->set('mintedSearch', 'MICRO-MINTED-TABLE-ITEM')
             ->assertSee('qc-item-'.$microMintedItemId, false)
             ->assertDontSee('qc-item-'.$mintedItemId, false)
@@ -3556,7 +3582,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Tidak ada barang yang cocok dengan pencarian atau filter.')
             ->set('mintedSearch', '')
             ->set('mintedStatusFilter', 'pending')
-            ->assertDontSee('qc-item-'.$mintedItemId, false)
+            ->assertSet('mintedStatusFilter', 'all')
+            ->assertSee('qc-item-'.$mintedItemId, false)
             ->assertSee('qc-item-'.$microMintedItemId, false);
     }
 

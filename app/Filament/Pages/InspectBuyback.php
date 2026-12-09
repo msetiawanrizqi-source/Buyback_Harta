@@ -108,6 +108,23 @@ class InspectBuyback extends Page
         $this->loadExistingInspection();
     }
 
+    public function hydrate(): void
+    {
+        $this->normalizeMintedStatusFilter();
+    }
+
+    public function updatedMintedStatusFilter(): void
+    {
+        $this->normalizeMintedStatusFilter();
+    }
+
+    private function normalizeMintedStatusFilter(): void
+    {
+        if (! in_array($this->mintedStatusFilter, ['all', 'approved', 'rejected'], true)) {
+            $this->mintedStatusFilter = 'all';
+        }
+    }
+
     #[Computed]
     public function transaction(): BuybackTransaction
     {
