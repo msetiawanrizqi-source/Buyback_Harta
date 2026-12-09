@@ -253,7 +253,7 @@ class InspectBuyback extends Page
             'all' => true,
             'approved' => $status === 'approved',
             'rejected' => $status === 'rejected',
-            'pending' => $status === null,
+            'pending' => in_array($status, [null, '', 'pending'], true),
             default => false,
         };
     }

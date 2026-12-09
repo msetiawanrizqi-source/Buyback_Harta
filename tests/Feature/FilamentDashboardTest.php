@@ -2831,7 +2831,7 @@ class FilamentDashboardTest extends TestCase
                 'received_date' => '2026-10-28',
                 'letter_number' => 'BSI/BB/GOLDBAR-ONLY',
                 'item_type_targets' => [
-                    ['quantity' => 2, 'gold_type_id' => $goldTypeIds['kilobar']],
+                    ['quantity' => 1, 'gold_type_id' => $goldTypeIds['kilobar']],
                 ],
             ])
             ->call('save')
@@ -2849,6 +2849,19 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Daftar barang Goldbar')
             ->assertSee('Periksa')
             ->assertDontSee('Scan QR code emas');
+
+        Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => 0,
+        ])
+            ->test(InspectBuyback::class)
+            ->set('kilobarStatusFilter', 'pending')
+            ->assertSee('0 dari 1 barang diperiksa')
+            ->assertSee('qc-kilobar-row-0', false)
+            ->assertSee('Belum diperiksa')
+            ->assertDontSee('Tidak ada barang yang cocok dengan pencarian atau filter.')
+            ->call('openKilobarInspection', 0)
+            ->assertSet('creatingKilobarItem', true);
     }
 
     public function test_verification_page_shows_scanner_and_receipt_context(): void
@@ -3406,7 +3419,25 @@ class FilamentDashboardTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        $pendingKilobarItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $kilobarTypeId,
+            'identification_method' => 'manual',
+            'identification_code' => 'KILOBAR-PENDING-TABLE-ITEM',
+            'ema_code_snapshot' => 'EMA-KILOBAR-PENDING',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
         app(InspectionChecklistSeeder::class)->run();
+        DB::table('inspections')->insert([
+            'item_id' => $pendingKilobarItemId,
+            'inspected_by' => auth()->user()->user_id,
+            'result_status' => 'pending',
+            'inspected_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
         $inspectionId = DB::table('inspections')->insertGetId([
             'item_id' => $kilobarItemId,
             'inspected_by' => auth()->user()->user_id,
@@ -3514,6 +3545,9 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Tidak ada barang yang cocok dengan pencarian atau filter.')
             ->set('kilobarStatusFilter', 'approved')
             ->assertSee('EMA-KILOBAR-TABLE')
+            ->set('kilobarStatusFilter', 'pending')
+            ->assertSee('EMA-KILOBAR-PENDING')
+            ->assertDontSee('EMA-KILOBAR-TABLE')
             ->set('mintedSearch', '')
             ->set('mintedStatusFilter', 'rejected')
             ->assertSee('qc-item-'.$mintedItemId, false)

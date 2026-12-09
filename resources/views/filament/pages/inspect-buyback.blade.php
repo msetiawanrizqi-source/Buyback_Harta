@@ -45,6 +45,7 @@
                 is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
             ) === 'Goldbar',
         )->values();
+        $kilobarItemCount = $kilobarItems->count();
         $kilobarItems = $kilobarItems->filter(function ($item) {
             $inspection = $item->inspection;
             $bullionProtect = $inspection?->details->firstWhere('checklist_name_snapshot', 'BullionProtect');
@@ -81,9 +82,13 @@
             ->filter(fn ($target): bool => mb_strtolower(trim($target->goldType?->type_name ?? '')) === 'kilobar')
             ->sum('quantity');
         $hasKilobarFilter = trim($this->kilobarSearch) !== '' || $this->kilobarStatusFilter !== 'all';
+        $pendingKilobarSlotCount = $this->kilobarStatusFilter === 'pending'
+            && $this->matchesSearch($this->kilobarSearch, ['Belum diperiksa'])
+                ? max(0, $kilobarTargetCount - $kilobarItemCount)
+                : 0;
         $hasMintedFilter = trim($this->mintedSearch) !== '' || $this->mintedStatusFilter !== 'all';
         $kilobarRowCount = $hasKilobarFilter
-            ? $kilobarItems->count()
+            ? $kilobarItems->count() + $pendingKilobarSlotCount
             : max($kilobarItems->count(), $kilobarTargetCount);
     @endphp
 
@@ -276,9 +281,9 @@
                         @if ($kilobarRowCount > 0)
                             @for ($index = 0; $index < $kilobarRowCount; $index++)
                                 @php
-                                    $rowIndex = $hasKilobarFilter
+                                    $rowIndex = $index < $kilobarItems->count()
                                         ? $kilobarItems->keys()->get($index)
-                                        : $index;
+                                        : $kilobarItemCount + $index - $kilobarItems->count();
                                     $transactionItem = $kilobarItems->get($rowIndex);
                                     $itemInspection = $transactionItem?->inspection;
                                     $bullionProtectDetail = $itemInspection?->details
