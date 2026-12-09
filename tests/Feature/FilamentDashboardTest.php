@@ -1862,6 +1862,7 @@ class FilamentDashboardTest extends TestCase
                 '<th>Barang / identitas</th>',
                 '<th>Jenis emas</th>',
                 '<th>Berat QR / QC</th>',
+                '<th>Selisih</th>',
                 '<th>Status</th>',
                 '<th>Hasil bobot QC</th>',
                 '<th>Rekomendasi bobot</th>',
@@ -1873,6 +1874,9 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('01 Dec 2026 14.18')
             ->assertSee('<span>10,5 g</span>', false)
             ->assertSee('<small>QC: 9,875 g</small>', false)
+            ->assertSee('buyback-detail-weight-difference is-over-tolerance', false)
+            ->assertSee('0,625 g')
+            ->assertSee('aria-label="Selisih di atas toleransi: 0,625 g"', false)
             ->assertDontSee('Kadar')
             ->assertSee('Lolos')
             ->assertSee('Berat Emas')
@@ -2026,7 +2030,7 @@ class FilamentDashboardTest extends TestCase
             'checklist_id' => $checklistId,
             'checklist_name_snapshot' => 'Berat Emas',
             'result' => 'measured',
-            'manual_value' => '5.000',
+            'manual_value' => '4.990',
             'created_at' => $now,
             'updated_at' => $now,
         ]);
@@ -2035,8 +2039,79 @@ class FilamentDashboardTest extends TestCase
         $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
             ->assertOk()
             ->assertSee('<span>5 g</span>', false)
-            ->assertSee('<small>QC: 5 g</small>', false)
-            ->assertDontSee('5,000 g');
+            ->assertSee('<small>QC: 4,99 g</small>', false)
+            ->assertSee('0,01 g')
+            ->assertSee('buyback-detail-weight-difference is-within-tolerance', false)
+            ->assertDontSee('Selisih di atas toleransi')
+            ->assertDontSee('5,000 g')
+            ->assertDontSee('4,990 g');
+    }
+
+    public function test_transaction_details_show_dash_when_qr_or_qc_weight_is_unavailable(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $now = now();
+        $missingQrItemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'ITEM-WEIGHT-MISSING-QR',
+            'weight_snapshot' => null,
+            'item_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'item_id');
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'ITEM-WEIGHT-MISSING-QC',
+            'weight_snapshot' => '5.000',
+            'item_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $inspectionId = DB::table('inspections')->insertGetId([
+            'item_id' => $missingQrItemId,
+            'inspected_by' => auth()->id(),
+            'result_status' => 'approved',
+            'inspected_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'inspection_id');
+        $checklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Berat Emas',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'checklist_id');
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspectionId,
+            'checklist_id' => $checklistId,
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'measured',
+            'manual_value' => '5.100',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $response = $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]));
+
+        $response
+            ->assertOk()
+            ->assertSee('ITEM-WEIGHT-MISSING-QR')
+            ->assertSee('ITEM-WEIGHT-MISSING-QC')
+            ->assertDontSee('NaN')
+            ->assertDontSee('buyback-detail-weight-difference is-over-tolerance');
+
+        $this->assertSame(
+            2,
+            substr_count($response->getContent(), 'buyback-detail-weight-difference is-unavailable">—</span>'),
+        );
     }
 
     public function test_transaction_details_show_weight_totals_per_gold_type_and_overall(): void

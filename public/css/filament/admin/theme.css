@@ -3555,6 +3555,22 @@ html::-webkit-scrollbar {
     font-size: 0.85rem;
 }
 
+.buyback-detail-weight-difference {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.buyback-detail-weight-difference.is-over-tolerance {
+    color: #dc2626;
+}
+
+.buyback-detail-weight-difference.is-unavailable {
+    color: #a1a1aa;
+}
+
 .buyback-transaction-table tbody tr:last-child td {
     border-bottom: 0;
 }
@@ -3725,6 +3741,14 @@ html::-webkit-scrollbar {
 
 .dark .buyback-transaction-table td {
     color: #d4d4d8;
+}
+
+.dark .buyback-detail-weight-difference.is-over-tolerance {
+    color: #f87171;
+}
+
+.dark .buyback-detail-weight-difference.is-unavailable {
+    color: #71717a;
 }
 
 .dark .buyback-detail-primary > span {

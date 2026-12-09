@@ -121,6 +121,7 @@
                                 <th>Barang / identitas</th>
                                 <th>Jenis emas</th>
                                 <th>Berat QR / QC</th>
+                                <th>Selisih</th>
                                 <th>Status</th>
                                 <th>Hasil bobot QC</th>
                                 <th>Rekomendasi bobot</th>
@@ -132,6 +133,14 @@
                                     $manualWeight = $item->inspection?->details
                                         ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
                                         ?->manual_value;
+                                    $weightDifference = is_numeric($item->weight_snapshot) && is_numeric($manualWeight)
+                                        ? \App\Filament\Widgets\WeightDiscrepancies::weightDifference($item)
+                                        : null;
+                                    $formattedWeightDifference = $weightDifference !== null
+                                        ? \App\Filament\Widgets\WeightDiscrepancies::formatWeight($weightDifference)
+                                        : null;
+                                    $isWeightDifferenceAboveTolerance = $weightDifference !== null
+                                        && $weightDifference > \App\Filament\Widgets\WeightDiscrepancies::TOLERANCE_GRAMS;
                                     $displayIdentificationCode = mb_strtolower(trim($item->goldType?->type_name ?? '')) === 'kilobar'
                                         && filled($item->ema_code_snapshot)
                                         ? $item->ema_code_snapshot
@@ -164,6 +173,27 @@
                                             <span>{{ $item->weight_snapshot !== null ? rtrim(rtrim(number_format((float) $item->weight_snapshot, 3, ',', '.'), '0'), ',').' g' : '—' }}</span>
                                             <small>QC: {{ $manualWeight !== null ? rtrim(rtrim(number_format((float) $manualWeight, 3, ',', '.'), '0'), ',').' g' : '—' }}</small>
                                         </div>
+                                    </td>
+                                    <td>
+                                        @if ($weightDifference !== null)
+                                            <span
+                                                @class([
+                                                    'buyback-detail-weight-difference',
+                                                    'is-over-tolerance' => $isWeightDifferenceAboveTolerance,
+                                                    'is-within-tolerance' => ! $isWeightDifferenceAboveTolerance,
+                                                ])
+                                                @if ($isWeightDifferenceAboveTolerance)
+                                                    aria-label="Selisih di atas toleransi: {{ $formattedWeightDifference }} g"
+                                                @endif
+                                            >
+                                                @if ($isWeightDifferenceAboveTolerance)
+                                                    <x-filament::icon icon="heroicon-o-exclamation-triangle" class="h-4 w-4" aria-hidden="true" />
+                                                @endif
+                                                {{ $formattedWeightDifference }} g
+                                            </span>
+                                        @else
+                                            <span class="buyback-detail-weight-difference is-unavailable">—</span>
+                                        @endif
                                     </td>
                                     <td>
                                         @if (in_array($item->item_status, ['approved', 'rejected'], true))

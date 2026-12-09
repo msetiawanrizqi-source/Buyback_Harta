@@ -127,7 +127,7 @@ class WeightDiscrepancies extends BaseWidget
             : 0.0;
     }
 
-    private static function formatWeight(float $weight): string
+    public static function formatWeight(float $weight): string
     {
         return rtrim(rtrim(number_format($weight, 3, ',', '.'), '0'), ',');
     }
