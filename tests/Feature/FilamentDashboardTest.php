@@ -1163,6 +1163,144 @@ class FilamentDashboardTest extends TestCase
         }
     }
 
+    public function test_transaction_list_filters_and_query_are_scoped_by_role_department(): void
+    {
+        $businessOperations = Department::query()->create([
+            'department_name' => 'BO',
+            'status' => 'active',
+        ]);
+        $retail = Department::query()->create([
+            'department_name' => 'Retail',
+            'status' => 'active',
+        ]);
+
+        $admin = $this->createUser('active');
+        $admin->update([
+            'email' => 'buyback-admin-scope@example.test',
+            'department_id' => $businessOperations->department_id,
+            'role_id' => Role::query()->create([
+                'role_name' => 'Admin',
+                'status' => 'active',
+            ])->role_id,
+        ]);
+
+        $operator = $this->createUser('active');
+        $operator->update(['email' => 'buyback-operator-scope@example.test']);
+        $operator->syncRoles('Operator Buyback');
+        $operator->update([
+            'department_id' => $businessOperations->department_id,
+            'role_id' => Role::query()->create([
+                'role_name' => 'Operator BB',
+                'status' => 'active',
+            ])->role_id,
+        ]);
+
+        $retailUser = $this->createUser('active');
+        $retailUser->update(['email' => 'buyback-retail-scope@example.test']);
+        $retailUser->syncRoles('Operator Buyback');
+        $retailUser->update([
+            'department_id' => $retail->department_id,
+            'role_id' => $operator->role_id,
+        ]);
+
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Channel Role Scope',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $businessOperationsTransactionId = DB::table('buyback_transactions')->insertGetId([
+            'transaction_number' => 'BB-ROLE-BO',
+            'channel_id' => $channelId,
+            'created_by' => $operator->user_id,
+            'received_date' => $now->toDateString(),
+            'letter_number' => 'LETTER-ROLE-BO',
+            'expected_item_count' => 0,
+            'transaction_status' => 'received',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'transaction_id');
+        $retailTransactionId = DB::table('buyback_transactions')->insertGetId([
+            'transaction_number' => 'BB-ROLE-RETAIL',
+            'channel_id' => $channelId,
+            'created_by' => $retailUser->user_id,
+            'received_date' => $now->toDateString(),
+            'letter_number' => 'LETTER-ROLE-RETAIL',
+            'expected_item_count' => 0,
+            'transaction_status' => 'received',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'transaction_id');
+        $businessOperationsTransaction = BuybackTransaction::query()->findOrFail(
+            $businessOperationsTransactionId,
+        );
+        $retailTransaction = BuybackTransaction::query()->findOrFail($retailTransactionId);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin);
+
+        $adminTable = Livewire::test(ListBuybackTransactions::class)
+            ->assertTableFilterVisible('department_id')
+            ->assertTableFilterVisible('created_by')
+            ->assertCanSeeTableRecords([$businessOperationsTransaction, $retailTransaction]);
+
+        $this->assertSame(
+            ['department_id', 'created_by'],
+            array_slice(
+                array_keys($adminTable->instance()->getTable()->getFilters(withHidden: true)),
+                0,
+                2,
+            ),
+        );
+
+        $this->assertSame(
+            [],
+            $adminTable->instance()->getTable()->getFilter('created_by')->getOptions(),
+        );
+
+        $businessOperationsAdminTable = Livewire::test(ListBuybackTransactions::class)
+            ->filterTable('department_id', $businessOperations->department_id)
+            ->assertCanSeeTableRecords([$businessOperationsTransaction])
+            ->assertCanNotSeeTableRecords([$retailTransaction]);
+
+        $this->assertEqualsCanonicalizing(
+            [$admin->user_id, $operator->user_id],
+            array_keys($businessOperationsAdminTable->instance()->getTable()->getFilter('created_by')->getOptions()),
+        );
+
+        $retailAdminTable = Livewire::test(ListBuybackTransactions::class)
+            ->filterTable('department_id', $retail->department_id)
+            ->assertSet('tableFilters.department_id.value', $retail->department_id)
+            ->assertCanSeeTableRecords([$retailTransaction])
+            ->assertCanNotSeeTableRecords([$businessOperationsTransaction]);
+
+        $this->assertSame(
+            [$retailUser->user_id],
+            array_keys($retailAdminTable->instance()->getTable()->getFilter('created_by')->getOptions()),
+        );
+
+        $this->actingAs($operator);
+
+        $operatorTable = Livewire::test(ListBuybackTransactions::class)
+            ->assertTableFilterHidden('department_id')
+            ->assertTableFilterVisible('created_by')
+            ->assertCanSeeTableRecords([$businessOperationsTransaction])
+            ->assertCanNotSeeTableRecords([$retailTransaction]);
+
+        $this->assertEqualsCanonicalizing(
+            [$admin->user_id, $operator->user_id],
+            array_keys($operatorTable->instance()->getTable()->getFilter('created_by')->getOptions()),
+        );
+
+        $operatorTable->set('tableFilters.department_id.value', $retail->department_id)
+            ->assertCanSeeTableRecords([$businessOperationsTransaction])
+            ->assertCanNotSeeTableRecords([$retailTransaction]);
+
+        $operatorTable->filterTable('created_by', $retailUser->user_id)
+            ->assertCanNotSeeTableRecords([$retailTransaction]);
+    }
+
     public function test_stale_transactions_are_flagged_and_can_be_filtered(): void
     {
         $user = $this->createUser('active');

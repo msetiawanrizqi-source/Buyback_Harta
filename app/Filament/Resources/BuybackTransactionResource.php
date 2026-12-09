@@ -9,6 +9,8 @@ use App\Filament\Pages\VerifyBuyback;
 use App\Filament\Resources\BuybackTransactionResource\Pages;
 use App\Filament\Resources\Concerns\AuthorizesFilamentResource;
 use App\Models\BuybackTransaction;
+use App\Models\Department;
+use App\Models\User;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -22,6 +24,7 @@ use Filament\Support\Enums\FontWeight;
 use Filament\Tables\Actions\Action;
 use Filament\Tables\Actions\DeleteAction;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -29,6 +32,10 @@ use Illuminate\Database\Eloquent\Builder;
 
 class BuybackTransactionResource extends Resource
 {
+    private const ADMIN_ROLE_NAMES = ['Admin', 'Administrator'];
+
+    private const OPERATOR_ROLE_NAMES = ['Operator BB', 'Operator Buyback'];
+
     use AuthorizesFilamentResource;
 
     protected static string $permissionPrefix = 'transactions';
@@ -212,6 +219,72 @@ class BuybackTransactionResource extends Resource
                         : 'gray'),
             ])
             ->filters([
+                SelectFilter::make('department_id')
+                    ->label('Departemen')
+                    ->options(fn (): array => Department::query()
+                        ->orderBy('department_name')
+                        ->pluck('department_name', 'department_id')
+                        ->all())
+                    ->query(function (Builder $query, array $data): Builder {
+                        $departmentId = $data['value'] ?? null;
+
+                        if (blank($departmentId)) {
+                            return $query;
+                        }
+
+                        return $query->whereHas(
+                            'creator',
+                            fn (Builder $creatorQuery): Builder => $creatorQuery->where(
+                                'department_id',
+                                $departmentId,
+                            ),
+                        );
+                    })
+                    ->visible(fn (): bool => self::userHasActiveRole(auth()->user(), self::ADMIN_ROLE_NAMES)),
+                SelectFilter::make('created_by')
+                    ->label('Pelaksana')
+                    ->options(function (HasTable $livewire): array {
+                        $user = auth()->user();
+
+                        if (! $user instanceof User) {
+                            return [];
+                        }
+
+                        if (self::userHasActiveRole($user, self::ADMIN_ROLE_NAMES)) {
+                            $departmentId = $livewire->getTableFilterState('department_id')['value'] ?? null;
+                        } elseif (self::userHasActiveRole($user, self::OPERATOR_ROLE_NAMES)) {
+                            $departmentId = $user->department_id;
+                        } else {
+                            return [];
+                        }
+
+                        if (blank($departmentId)) {
+                            return [];
+                        }
+
+                        return User::query()
+                            ->where('department_id', $departmentId)
+                            ->orderBy('full_name')
+                            ->pluck('full_name', 'user_id')
+                            ->all();
+                    })
+                    ->searchable()
+                    ->query(function (Builder $query, array $data): Builder {
+                        $userId = $data['value'] ?? null;
+
+                        return blank($userId)
+                            ? $query
+                            : $query->where('created_by', $userId);
+                    })
+                    ->visible(function (): bool {
+                        $user = auth()->user();
+
+                        return $user instanceof User
+                            && (
+                                self::userHasActiveRole($user, self::ADMIN_ROLE_NAMES)
+                                || self::userHasActiveRole($user, self::OPERATOR_ROLE_NAMES)
+                            );
+                    }),
                 Filter::make('stale')
                     ->label('Tertunda lebih dari 24 jam')
                     ->query(fn (Builder $query): Builder => $query->stale()),
@@ -244,6 +317,29 @@ class BuybackTransactionResource extends Resource
                     ->orderByDesc('received_date')
                     ->orderByDesc('transaction_id'),
             );
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        $query = parent::getEloquentQuery();
+        $user = auth()->user();
+
+        if (
+            ! $user instanceof User
+            || self::userHasActiveRole($user, self::ADMIN_ROLE_NAMES)
+            || ! self::userHasActiveRole($user, self::OPERATOR_ROLE_NAMES)
+        ) {
+            return $query;
+        }
+
+        if ($user->department_id === null) {
+            return $query->whereKey([]);
+        }
+
+        return $query->whereHas(
+            'creator',
+            fn (Builder $creatorQuery): Builder => $creatorQuery->where('department_id', $user->department_id),
+        );
     }
 
     public static function getPages(): array
@@ -305,5 +401,27 @@ class BuybackTransactionResource extends Resource
         }
 
         return null;
+    }
+
+    /**
+     * @param  list<string>  $roleNames
+     */
+    private static function userHasActiveRole(?User $user, array $roleNames): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+
+        $hasActiveAccessRole = $user->roles()
+            ->where('status', 'active')
+            ->whereIn('name', $roleNames)
+            ->exists();
+        $legacyRole = $user->role;
+
+        return $hasActiveAccessRole
+            || (
+                $legacyRole?->status === 'active'
+                && in_array($legacyRole->role_name, $roleNames, true)
+            );
     }
 }
