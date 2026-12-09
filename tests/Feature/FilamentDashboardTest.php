@@ -3119,6 +3119,63 @@ class FilamentDashboardTest extends TestCase
         $this->assertDatabaseCount('buyback_items', 1);
     }
 
+    public function test_goldbar_only_completion_moves_received_transaction_to_in_progress(): void
+    {
+        $user = $this->signIn();
+        [$transactionId] = $this->createScannerTransaction();
+        $kilobarTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Kilobar',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $kilobarTypeId,
+            'identification_method' => 'manual',
+            'identification_code' => 'GOLDBAR-STATUS-001',
+            'item_status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('inspections')->insert([
+            'item_id' => $itemId,
+            'inspected_by' => $user->user_id,
+            'result_status' => 'approved',
+            'inspected_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(CompleteBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertOk()
+            ->assertSee('Sedang Diproses')
+            ->assertSee('buyback-completion-badge is-primary', false);
+
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'transaction_status' => 'in_progress',
+        ]);
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(CompleteBuyback::class)
+            ->call('completeTransaction');
+
+        $this->get(CompleteBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertOk()
+            ->assertSee('Selesai')
+            ->assertSee('buyback-completion-badge is-success', false);
+
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'transaction_status' => 'completed',
+        ]);
+    }
+
     public function test_completion_requires_approved_inspection_for_every_scanned_item(): void
     {
         $user = $this->signIn();

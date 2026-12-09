@@ -39,6 +39,10 @@ class CompleteBuyback extends Page
                 || $this->transaction->canProceedToCompletion(),
             404,
         );
+
+        if ($this->transaction->transaction_status === 'received') {
+            $this->advanceGoldbarOnlyTransactionToInProgress();
+        }
     }
 
     #[Computed]
@@ -126,6 +130,38 @@ class CompleteBuyback extends Page
     public function hasReachedItemTarget(): bool
     {
         return $this->transaction->hasReachedItemTarget();
+    }
+
+    private function advanceGoldbarOnlyTransactionToInProgress(): void
+    {
+        DB::transaction(function (): void {
+            $transaction = BuybackTransaction::query()
+                ->whereKey($this->transactionId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (
+                $transaction->transaction_status !== 'received'
+                || ! $transaction->canProceedToCompletion()
+            ) {
+                return;
+            }
+
+            $items = $transaction->items()
+                ->with('goldType')
+                ->get();
+
+            if (
+                $items->isNotEmpty()
+                && $items->every(fn (BuybackItem $item): bool => mb_strtolower(
+                    trim($item->goldType?->type_name ?? ''),
+                ) === 'kilobar')
+            ) {
+                $transaction->update(['transaction_status' => 'in_progress']);
+            }
+        });
+
+        unset($this->transaction);
     }
 
     public function completeTransaction(): void
