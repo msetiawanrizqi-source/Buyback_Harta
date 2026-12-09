@@ -78,7 +78,7 @@ class BuybackTransactionResource extends Resource
                             ->options([
                             
                                 'received' => 'Menunggu Verifikasi',
-                                'in_progress' => 'Barang terverifikasi',
+                                'in_progress' => 'Sedang Diproses',
                                 'completed' => 'Selesai',
                             ])
                             ->default('draft')
@@ -225,10 +225,8 @@ class BuybackTransactionResource extends Resource
                 SelectFilter::make('transaction_status')
                     ->label('Status')
                     ->options([
-                   
                         'received' => 'Menunggu Verifikasi',
-                        'in_progress' => 'Barang terverifikasi',
-                    
+                        'in_progress' => 'Sedang Diproses',
                         'completed' => 'Selesai',
                     ]),
             ])
