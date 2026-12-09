@@ -3852,7 +3852,7 @@ class FilamentDashboardTest extends TestCase
         ]);
     }
 
-    public function test_kilobar_inspection_requires_and_saves_ema_code_below_manual_weight(): void
+    public function test_kilobar_inspection_requires_ema_code_or_mismatch_reason_by_checkbox_state(): void
     {
         [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
         DB::table('gold_types')
@@ -3900,24 +3900,67 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('inputmode="numeric"', false)
             ->set("checklistValues.{$bullionChecklistId}", 'present')
             ->set("checklistValues.{$weightChecklistId}", '1000.000')
-            ->set("weightConditions.{$weightChecklistId}", 'matching')
-            ->call('setEmaCodeMismatch', true)
-            ->assertSee('Alasan ketidaksesuaian')
+            ->set("weightConditions.{$weightChecklistId}", 'matching');
+
+        $emaCodeLabel = [];
+        $emaCodeInput = [];
+        $this->assertSame(
+            1,
+            preg_match('/<span>Kode EMA(?:(?!<\/span>).)*<\/span>/s', $component->html(), $emaCodeLabel),
+        );
+        $this->assertStringContainsString('<strong>*</strong>', $emaCodeLabel[0]);
+        $this->assertSame(
+            1,
+            preg_match('/<input\s+type="text"\s+wire:model="manualEmaCode"[^>]*>/s', $component->html(), $emaCodeInput),
+        );
+        $this->assertStringContainsString(' required', $emaCodeInput[0]);
+
+        $component->call('setEmaCodeMismatch', true)
             ->assertSee('80%')
-            ->set('manualEmaCode', '')
+            ->assertSee('Alasan ketidaksesuaian <strong>*</strong>', false);
+
+        $reasonInput = [];
+        $this->assertSame(
+            1,
+            preg_match('/<input\s+id="qc-ema-code-mismatch-reason"[^>]*>/s', $component->html(), $reasonInput),
+        );
+        $this->assertStringContainsString(' required', $reasonInput[0]);
+
+        $component->call('saveInspection', 'approved')
+            ->assertHasErrors(['emaCodeMismatchReason' => 'required'])
+            ->call('setEmaCodeMismatch', false)
+            ->assertSet('emaCodeMismatch', false)
+            ->assertHasNoErrors()
+            ->assertSet('emaCodeMismatchReason', '')
+            ->assertDontSee('Alasan ketidaksesuaian')
             ->call('saveInspection', 'approved')
-            ->assertHasErrors([
-                'manualEmaCode' => 'required',
-                'emaCodeMismatchReason' => 'required',
-            ]);
+            ->assertHasErrors(['manualEmaCode' => 'required'])
+            ->call('setEmaCodeMismatch', true)
+            ->assertSet('emaCodeMismatch', true)
+            ->assertHasNoErrors()
+            ->assertSee('Alasan ketidaksesuaian <strong>*</strong>', false);
+
+        $emaCodeLabel = [];
+        $emaCodeInput = [];
+        $this->assertSame(
+            1,
+            preg_match('/<span>Kode EMA(?:(?!<\/span>).)*<\/span>/s', $component->html(), $emaCodeLabel),
+        );
+        $this->assertStringNotContainsString('<strong>*</strong>', $emaCodeLabel[0]);
+        $this->assertSame(
+            1,
+            preg_match('/<input\s+type="text"\s+wire:model="manualEmaCode"[^>]*>/s', $component->html(), $emaCodeInput),
+        );
+        $this->assertStringNotContainsString(' required', $emaCodeInput[0]);
 
         $component
             ->set('manualEmaCode', 'ABC')
-            ->call('saveInspection', 'approved')
-            ->assertHasErrors(['manualEmaCode' => 'regex']);
+            ->set('emaCodeMismatchReason', 'Kode pada barang berbeda dari data')
+            ->call('saveInspection')
+            ->assertHasErrors(['manualEmaCode']);
 
         $component
-            ->set('manualEmaCode', '12345678')
+            ->set('manualEmaCode', '')
             ->set('emaCodeMismatchReason', 'Kode pada barang berbeda dari data')
             ->call('saveInspection')
             ->assertReturned(['recommendationScore' => 80, 'recommendationText' => null]);
@@ -3928,7 +3971,7 @@ class FilamentDashboardTest extends TestCase
 
         $this->assertDatabaseHas('buyback_items', [
             'item_id' => $itemId,
-            'ema_code_snapshot' => 'EMA-12345678',
+            'ema_code_snapshot' => null,
             'ema_code_mismatch' => true,
             'ema_code_mismatch_reason' => 'Kode pada barang berbeda dari data',
             'item_status' => 'approved',
@@ -3949,11 +3992,18 @@ class FilamentDashboardTest extends TestCase
             'item' => $itemId,
         ])
             ->test(InspectBuyback::class)
+            ->assertSet('itemIsKilobar', true)
+            ->assertSet('manualEmaCode', '')
             ->assertSet("checklistValues.{$weightChecklistId}", '1000')
             ->assertSet('emaCodeMismatch', true)
             ->assertSet('emaCodeMismatchReason', 'Kode pada barang berbeda dari data')
             ->call('setEmaCodeMismatch', false)
             ->assertSet('emaCodeMismatchReason', '')
+            ->assertSee('Kode EMA')
+            ->call('saveInspection')
+            ->assertHasErrors(['manualEmaCode'])
+            ->assertSee('Kode EMA wajib diisi untuk jenis emas Goldbar.')
+            ->set('manualEmaCode', '12345678')
             ->call('saveInspection')
             ->assertReturned(['recommendationScore' => 100, 'recommendationText' => null])
             ->call('saveInspection', 'approved', 100)
@@ -3961,6 +4011,7 @@ class FilamentDashboardTest extends TestCase
 
         $this->assertDatabaseHas('buyback_items', [
             'item_id' => $itemId,
+            'ema_code_snapshot' => 'EMA-12345678',
             'ema_code_mismatch' => false,
             'ema_code_mismatch_reason' => null,
         ]);

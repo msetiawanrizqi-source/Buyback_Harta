@@ -525,6 +525,8 @@ class InspectBuyback extends Page
         abort_unless($this->itemIsKilobar, 404);
 
         $this->emaCodeMismatch = $isMismatch;
+        $this->resetValidation('manualEmaCode');
+        $this->resetValidation('emaCodeMismatchReason');
 
         if (! $isMismatch) {
             $this->emaCodeMismatchReason = '';
@@ -788,7 +790,9 @@ class InspectBuyback extends Page
         ];
 
         if ($this->itemIsKilobar) {
-            $rules['manualEmaCode'] = ['required', 'string', 'max:100', 'regex:/^\d+$/'];
+            $rules['manualEmaCode'] = $this->emaCodeMismatch
+                ? ['nullable', 'string', 'max:100', 'regex:/^\d+$/']
+                : ['required', 'string', 'max:100', 'regex:/^\d+$/'];
             $rules['emaCodeMismatch'] = ['required', 'boolean'];
             $rules['emaCodeMismatchReason'] = $this->emaCodeMismatch
                 ? ['required', 'string', 'max:1000']
@@ -1040,8 +1044,9 @@ class InspectBuyback extends Page
             $item->update(['item_status' => $decision]);
 
             if (mb_strtolower(trim($item->goldType?->type_name ?? '')) === 'kilobar') {
+                $manualEmaCode = trim((string) ($validated['manualEmaCode'] ?? ''));
                 $item->update([
-                    'ema_code_snapshot' => 'EMA-'.trim($validated['manualEmaCode']),
+                    'ema_code_snapshot' => $manualEmaCode !== '' ? 'EMA-'.$manualEmaCode : null,
                     'ema_code_mismatch' => $validated['emaCodeMismatch'],
                     'ema_code_mismatch_reason' => $validated['emaCodeMismatch']
                         ? trim($validated['emaCodeMismatchReason'])

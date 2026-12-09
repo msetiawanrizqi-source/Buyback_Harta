@@ -411,7 +411,7 @@
                             <div class="qc-modal-identity">
                                 @if ($this->itemIsKilobar)
                                     <label class="qc-modal-field">
-                                        <span>Kode EMA <strong>*</strong></span>
+                                        <span>Kode EMA @unless ($this->emaCodeMismatch)<strong>*</strong>@endunless</span>
                                         <div class="flex items-center gap-2">
                                             <span aria-hidden="true">EMA-</span>
                                             <input
@@ -421,6 +421,9 @@
                                                 pattern="[0-9]*"
                                                 maxlength="100"
                                                 placeholder="Masukkan angka EMA"
+                                                @unless ($this->emaCodeMismatch)
+                                                    required
+                                                @endunless
                                             >
                                         </div>
                                         @error('manualEmaCode')
@@ -446,6 +449,7 @@
                                                 wire:model="emaCodeMismatchReason"
                                                 maxlength="1000"
                                                 placeholder="Masukkan alasan..."
+                                                required
                                                 @disabled($this->transaction->transaction_status === 'completed')
                                             >
                                             @error('emaCodeMismatchReason')
