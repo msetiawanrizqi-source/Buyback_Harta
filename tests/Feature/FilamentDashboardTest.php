@@ -1399,6 +1399,60 @@ class FilamentDashboardTest extends TestCase
         }
     }
 
+    public function test_transaction_list_filters_by_channel_with_other_filters_and_reset(): void
+    {
+        $user = $this->createUser('active');
+        $now = now();
+        $staleStatusUpdatedAt = $now->copy()->subHours(30);
+        $channelIds = [];
+
+        foreach (['Channel Filter A', 'Channel Filter B'] as $channelName) {
+            $channelIds[] = DB::table('channels')->insertGetId([
+                'channel_name' => $channelName,
+                'status' => 'active',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], 'channel_id');
+        }
+
+        $transactionIds = [];
+
+        foreach ($channelIds as $index => $channelId) {
+            $transactionIds[] = DB::table('buyback_transactions')->insertGetId([
+                'transaction_number' => 'BB-CHANNEL-FILTER-00'.($index + 1),
+                'channel_id' => $channelId,
+                'created_by' => $user->user_id,
+                'received_date' => $now->toDateString(),
+                'letter_number' => 'LETTER-CHANNEL-FILTER-00'.($index + 1),
+                'expected_item_count' => 0,
+                'transaction_status' => 'received',
+                'status_updated_at' => $staleStatusUpdatedAt,
+                'created_at' => $staleStatusUpdatedAt,
+                'updated_at' => $staleStatusUpdatedAt,
+            ], 'transaction_id');
+        }
+
+        $transactions = BuybackTransaction::query()
+            ->whereIn('transaction_id', $transactionIds)
+            ->get()
+            ->keyBy('channel_id');
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->assertCanSeeTableRecords($transactions)
+            ->filterTable('channel_id', $channelIds[0])
+            ->assertCanSeeTableRecords([$transactions->get($channelIds[0])])
+            ->assertCanNotSeeTableRecords([$transactions->get($channelIds[1])])
+            ->filterTable('transaction_status', 'received')
+            ->filterTable('stale', true)
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$transactions->get($channelIds[0])])
+            ->removeTableFilter('channel_id')
+            ->assertCanSeeTableRecords($transactions);
+    }
+
     public function test_stale_transactions_are_flagged_and_can_be_filtered(): void
     {
         $user = $this->createUser('active');

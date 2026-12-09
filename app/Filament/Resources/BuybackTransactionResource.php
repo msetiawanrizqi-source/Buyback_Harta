@@ -221,6 +221,11 @@ class BuybackTransactionResource extends Resource
                     ->query(fn (Builder $query, array $data): Builder => $query->filterByTransactionStatus(
                         $data['value'] ?? null,
                     )),
+                SelectFilter::make('channel_id')
+                    ->label('Channel')
+                    ->relationship('channel', 'channel_name')
+                    ->searchable()
+                    ->preload(),
             ])
             ->actions([
                 Action::make('continueInspection')
