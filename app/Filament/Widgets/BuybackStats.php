@@ -30,13 +30,6 @@ class BuybackStats extends BaseWidget
             Inspection::query(),
             'item.transaction.creator',
         );
-        $itemCount = (clone $items)->count();
-        $pendingItemCount = (clone $items)
-            ->where('item_status', 'pending')
-            ->count();
-        $verifiedItemCount = (clone $items)
-            ->whereNot('item_status', 'pending')
-            ->count();
         $rejectedItemCount = (clone $inspections)
             ->where('result_status', 'rejected')
             ->count();
@@ -64,27 +57,19 @@ class BuybackStats extends BaseWidget
                     BuybackTransaction::TRANSACTION_STATUS_GROUPS['received']['statuses'],
                 )
                 ->count())
-                ->description('Transaksi yang baru diterima')
+                ->description('Transaksi yang menunggu verifikasi')
                 ->icon('heroicon-o-clock')
                 ->color('warning'),
             Stat::make('Transaksi Tertunda', (clone $transactions)->stale()->count())
-                ->description('Tidak ada aktivitas lebih dari 24 jam')
+                ->description('Belum diperbarui selama lebih dari 24 jam')
                 ->icon('heroicon-o-exclamation-triangle')
                 ->color('danger'),
             Stat::make(BuybackTransaction::transactionStatusLabel('in_progress'), $inProgressCount)
-                ->description('Verifikasi atau pemeriksaan sedang berlangsung')
+                ->description('Transaksi sedang dalam pemeriksaan atau penyelesaian')
                 ->icon('heroicon-o-arrow-path')
                 ->color('primary'),
-            Stat::make('Total Barang Terverifikasi', $verifiedItemCount)
-                ->description('Barang yang sudah lolos atau ditolak pada QC')
-                ->icon('heroicon-o-check-badge')
-                ->color('success'),
-            Stat::make('Belum Diperiksa', $pendingItemCount)
-                ->description("Dari {$itemCount} barang yang tercatat")
-                ->icon('heroicon-o-magnifying-glass')
-                ->color('warning'),
             Stat::make('Barang Ditolak', $rejectedItemCount)
-                ->description('Barang yang gagal pemeriksaan QC')
+                ->description('Barang yang ditolak saat pemeriksaan QC')
                 ->icon('heroicon-o-x-circle')
                 ->color('danger'),
             Stat::make(BuybackTransaction::transactionStatusLabel('completed'), $completedCount)

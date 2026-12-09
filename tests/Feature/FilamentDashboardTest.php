@@ -1042,15 +1042,20 @@ class FilamentDashboardTest extends TestCase
                 '2',
                 'Menunggu Verifikasi',
                 '1',
+                'Transaksi Tertunda',
+                '0',
                 'Sedang Diproses',
                 '0',
-                'Belum Diperiksa',
-                '1',
                 'Barang Ditolak',
                 '0',
                 'Selesai',
                 '1',
-            ]);
+            ])
+            ->assertSee('Transaksi yang menunggu verifikasi')
+            ->assertSee('Belum diperbarui selama lebih dari 24 jam')
+            ->assertSee('Transaksi sedang dalam pemeriksaan atau penyelesaian')
+            ->assertDontSee('Total Barang Terverifikasi')
+            ->assertDontSee('Belum Diperiksa');
 
         $transactions = BuybackTransaction::query()
             ->whereIn('transaction_id', $transactionIds)
@@ -1194,15 +1199,13 @@ class FilamentDashboardTest extends TestCase
                 '0',
                 'Sedang Diproses',
                 '0',
-                'Total Barang Terverifikasi',
-                '0',
-                'Belum Diperiksa',
-                '1',
                 'Barang Ditolak',
                 '0',
                 'Selesai',
                 '0',
-            ]);
+            ])
+            ->assertDontSee('Total Barang Terverifikasi')
+            ->assertDontSee('Belum Diperiksa');
 
         $table = Livewire::test(RecentBuybackTransactions::class)
             ->assertTableFilterHidden('department_id')
@@ -1280,15 +1283,13 @@ class FilamentDashboardTest extends TestCase
                 '0',
                 'Sedang Diproses',
                 '0',
-                'Total Barang Terverifikasi',
-                '0',
-                'Belum Diperiksa',
-                '0',
                 'Barang Ditolak',
                 '0',
                 'Selesai',
                 '1',
-            ]);
+            ])
+            ->assertDontSee('Total Barang Terverifikasi')
+            ->assertDontSee('Belum Diperiksa');
 
         $table = Livewire::test(RecentBuybackTransactions::class)
             ->assertTableFilterVisible('department_id')
@@ -2688,7 +2689,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Dashboard Buyback')
             ->assertSee('fi-dashboard-page')
             ->assertSee('Total Transaksi')
-            ->assertSee('Total Barang Terverifikasi')
+            ->assertDontSee('Total Barang Terverifikasi')
+            ->assertDontSee('Belum Diperiksa')
             ->assertSee('Barang Ditolak')
             ->assertSee('Sedang Diproses')
             ->assertDontSee('Tren Transaksi Buyback Bulanan')
