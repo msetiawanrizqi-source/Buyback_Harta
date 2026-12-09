@@ -1029,10 +1029,9 @@ class FilamentDashboardTest extends TestCase
             ->assertOk()
             ->assertSeeInOrder([
                 'Riwayat Transaksi Buyback Terbaru',
-                'Rekap Selisih Berat QR vs QC (di atas 0,010 g)',
             ])
-            ->assertSee('Rekap Selisih Berat QR vs QC (di atas 0,010 g)')
-            ->assertSee('WEIGHT-DIFF-ABOVE')
+            ->assertDontSee('Rekap Selisih Berat QR vs QC (di atas 0,010 g)')
+            ->assertDontSee('WEIGHT-DIFF-ABOVE')
             ->assertDontSee('WEIGHT-DIFF-AT-LIMIT');
     }
 
@@ -1287,7 +1286,8 @@ class FilamentDashboardTest extends TestCase
             ->assertOk()
             ->assertSee('BB-DASH-MIS')
             ->assertDontSee('BB-DASH-RETAIL')
-            ->assertDontSee('DASH-RETAIL-ITEM');
+            ->assertDontSee('DASH-RETAIL-ITEM')
+            ->assertDontSee('Rekap Selisih Berat QR vs QC (di atas 0,010 g)');
     }
 
     public function test_dashboard_administrators_see_all_departments_and_filter_performers_by_department(): void

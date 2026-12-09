@@ -14,7 +14,6 @@ use App\Filament\Pages\ReceiveBuybackTransaction;
 use App\Filament\Pages\VerifyBuyback;
 use App\Filament\Widgets\BuybackStats;
 use App\Filament\Widgets\RecentBuybackTransactions;
-use App\Filament\Widgets\WeightDiscrepancies;
 use Filament\Enums\ThemeMode;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -116,7 +115,6 @@ class AdminPanelProvider extends PanelProvider
             ->widgets([
                 BuybackStats::class,
                 RecentBuybackTransactions::class,
-                WeightDiscrepancies::class,
             ])
             ->middleware([
                 EncryptCookies::class,

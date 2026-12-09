@@ -4,7 +4,6 @@ namespace App\Filament\Pages;
 
 use App\Filament\Widgets\BuybackStats;
 use App\Filament\Widgets\RecentBuybackTransactions;
-use App\Filament\Widgets\WeightDiscrepancies;
 use Filament\Actions\Action;
 use Filament\Pages\Dashboard as BaseDashboard;
 
@@ -24,7 +23,6 @@ class Dashboard extends BaseDashboard
         return [
             BuybackStats::class,
             RecentBuybackTransactions::class,
-            WeightDiscrepancies::class,
         ];
     }
 
