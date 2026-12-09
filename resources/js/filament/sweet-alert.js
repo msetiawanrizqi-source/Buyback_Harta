@@ -75,7 +75,7 @@ window.confirmQcInspectionSave = async (component) => {
         const recommendationNote = preparation.recommendationText
             ? `<div style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin:10px auto 0;padding:0;font-size:14px;line-height:1.45;text-align:center;overflow-wrap:anywhere;">
                 <span aria-hidden="true" style="flex:0 0 auto;color:#d97706;font-size:13px;line-height:1;">★</span>
-                <span style="color:#d1d5db;text-align:center;">${escapeHtml(preparation.recommendationText)}</span>
+                <span class="buyback-swal-recommendation" style="text-align:center;">${escapeHtml(preparation.recommendationText)}</span>
             </div>`
             : '';
         const result = await Swal.fire({

@@ -3355,6 +3355,10 @@ html::-webkit-scrollbar {
     line-height: 1.55;
 }
 
+.swal2-popup.buyback-swal-popup .buyback-swal-recommendation {
+    color: #3f3f46;
+}
+
 .swal2-popup.buyback-swal-popup .swal2-confirm.buyback-swal-confirm {
     border: 1px solid #c19a27;
     border-radius: 0.6rem;
@@ -3408,6 +3412,10 @@ html::-webkit-scrollbar {
 
 .swal2-popup.buyback-swal-popup-dark .swal2-html-container {
     color: #c3b99f;
+}
+
+.swal2-popup.buyback-swal-popup-dark .buyback-swal-recommendation {
+    color: #f4efe2;
 }
 
 .swal2-popup.buyback-swal-popup-dark .swal2-icon.swal2-success {
