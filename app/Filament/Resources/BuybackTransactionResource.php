@@ -228,7 +228,7 @@ class BuybackTransactionResource extends Resource
                         'draft' => 'Draft',
                         'received' => 'Diterima',
                         'in_progress' => 'Barang terverifikasi',
-                        'in_inspection' => 'Barang terverifikasi',
+                    
                         'completed' => 'Selesai',
                     ]),
             ])
