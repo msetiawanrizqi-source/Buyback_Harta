@@ -4908,7 +4908,11 @@ class FilamentDashboardTest extends TestCase
                 $bullionChecklistRow,
             ),
         );
-        $this->assertStringContainsString('qc-required-indicator is-invalid', $bullionChecklistRow[1]);
+        $this->assertStringContainsString(
+            'qc-required-indicator mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium is-invalid text-danger-600 dark:text-danger-400 ring-1 ring-inset ring-danger-600',
+            $bullionChecklistRow[1],
+        );
+        $this->assertStringContainsString('dark:text-danger-400', $bullionChecklistRow[1]);
 
         $inspection->call('setChecklistValue', $bullionChecklistId, 'present');
         $bullionChecklistRow = [];

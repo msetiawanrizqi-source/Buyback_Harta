@@ -543,6 +543,8 @@
                                             @php
                                                 $checklistId = $checklist->getKey();
                                                 $checklistValue = $this->checklistValues[$checklistId] ?? '';
+                                                $isChecklistInvalid = $errors->has("checklistValues.{$checklistId}")
+                                                    && blank($checklistValue);
                                                 $isBullionProtect = $checklist->input_type === 'checkbox'
                                                     && mb_strtolower(trim($checklist->checklist_name)) === 'bullionprotect';
                                                 $checklistOptions = $matrixOptionsByChecklist[$checklistId];
@@ -551,11 +553,11 @@
                                                 <th scope="row">
                                                     <strong>{{ $checklist->checklist_name }}</strong>
                                                     @if ($checklist->is_required)
-                                                        <small @class([
-                                                            'qc-required-indicator',
-                                                            'is-invalid' => $errors->has("checklistValues.{$checklistId}")
-                                                                && blank($checklistValue),
-                                                        ])>Wajib diisi</small>
+                                                        <span @class([
+                                                            'qc-required-indicator mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
+                                                            'is-invalid text-danger-600 dark:text-danger-400 ring-1 ring-inset ring-danger-600' => $isChecklistInvalid,
+                                                            'text-gray-500 dark:text-gray-400' => ! $isChecklistInvalid,
+                                                        ])>Wajib diisi</span>
                                                     @endif
                                                     @if ($checklist->input_type !== 'select' && $checklist->weight_percentage !== null)
                                                         <small>

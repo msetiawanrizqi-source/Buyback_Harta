@@ -2216,10 +2216,6 @@ html::-webkit-scrollbar {
     font-weight: 400;
 }
 
-.qc-matrix-table tbody th small.qc-required-indicator.is-invalid {
-    color: #b91c1c;
-}
-
 .qc-matrix-choice {
     display: flex;
     align-items: center;
@@ -2361,10 +2357,6 @@ html::-webkit-scrollbar {
 .dark .qc-matrix-table tbody th small,
 .dark .qc-matrix-empty {
     color: #a1a1aa;
-}
-
-.dark .qc-matrix-table tbody th small.qc-required-indicator.is-invalid {
-    color: #f87171;
 }
 
 .dark .qc-matrix-table .qc-matrix-detail-row th,
