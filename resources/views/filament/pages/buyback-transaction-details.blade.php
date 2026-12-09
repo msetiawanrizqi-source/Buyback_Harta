@@ -27,6 +27,7 @@
                 'weight' => $totalWeight,
             ];
         })->filter(fn (array $type): bool => $type['count'] > 0);
+        $allTypesTotalCount = $itemTypeTotals->sum('count');
         $allTypesTotalWeight = $itemTypeTotals->sum('weight');
     @endphp
 
@@ -254,7 +255,8 @@
                                 </tr>
                             @endforeach
                             <tr>
-                                <th colspan="2">Total keseluruhan</th>
+                                <th>Total keseluruhan</th>
+                                <td>{{ $allTypesTotalCount }}</td>
                                 <th>{{ rtrim(rtrim(number_format($allTypesTotalWeight, 3, ',', '.'), '0'), ',') }} g</th>
                             </tr>
                         </tbody>

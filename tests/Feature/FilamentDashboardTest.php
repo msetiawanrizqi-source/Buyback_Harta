@@ -1948,6 +1948,11 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('0,2 g')
             ->assertSee('10,5 g')
             ->assertSee('250 g')
+            ->assertSeeInOrder([
+                '<th>Total keseluruhan</th>',
+                '<td>3</td>',
+                '<th>260,7 g</th>',
+            ], false)
             ->assertSee('Total keseluruhan')
             ->assertSee('260,7 g');
     }
