@@ -82,12 +82,12 @@ class BuybackTransactionDetails extends Page
 
     public function transactionStatusLabel(?string $status): string
     {
-        return match ($status) {
-            'in_progress', 'in_inspection' => 'Barang terverifikasi',
-            'received' => 'Menunggu verifikasi',
-            'completed' => 'Selesai',
-            default => filled($status) ? str($status)->headline()->toString() : '—',
-        };
+        return BuybackTransaction::transactionStatusLabel($status);
+    }
+
+    public function transactionStatusColor(?string $status): string
+    {
+        return BuybackTransaction::transactionStatusColor($status);
     }
 
     public function itemStatusLabel(?string $status): string

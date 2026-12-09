@@ -232,7 +232,7 @@
     @if ($this->scannedItems->isNotEmpty())
         <section class="buyback-scanned-items">
             <div class="buyback-scanned-items-heading">
-                <h2>Barang terverifikasi</h2>
+                <h2>Barang berhasil dipindai</h2>
                 <span>{{ $this->scannedItems->count() }} dari {{ $this->transaction->expected_item_count }} barang</span>
             </div>
             <div class="buyback-scanned-items-list">

@@ -70,12 +70,7 @@ class RecentBuybackTransactions extends BaseWidget
                     ->label('Status')
                     ->formatStateUsing(fn (string $state, BuybackTransaction $record): string => sprintf(
                         '%s%s%s%s',
-                        match ($state) {
-                            'in_progress', 'in_inspection' => 'Barang terverifikasi',
-                            'received' => 'Menunggu verifikasi',
-                            'completed' => 'Selesai',
-                            default => str($state)->headline()->toString(),
-                        },
+                        BuybackTransaction::transactionStatusLabel($state),
                         $record->pending_items_count > 0
                             ? " · {$record->pending_items_count} belum diperiksa"
                             : '',
@@ -86,13 +81,9 @@ class RecentBuybackTransactions extends BaseWidget
                             ? ' · Tertunda (>24 jam)'
                             : '',
                     ))
-                    ->color(fn (BuybackTransaction $record): string => match (true) {
-                        $record->rejected_items_count > 0 || $record->isWorkflowStale() => 'danger',
-                        $record->transaction_status === 'received' => 'warning',
-                        $record->transaction_status === 'completed' => 'success',
-                        in_array($record->transaction_status, ['in_progress', 'in_inspection'], true) => 'primary',
-                        default => 'gray',
-                    })
+                    ->color(fn (BuybackTransaction $record): string => BuybackTransaction::transactionStatusColor(
+                        $record->transaction_status,
+                    ))
                     ->badge(),
                 TextColumn::make('creator.full_name')
                     ->label('Pelaksana')
@@ -107,13 +98,10 @@ class RecentBuybackTransactions extends BaseWidget
                     ->query(fn (Builder $query): Builder => $query->stale()),
                 SelectFilter::make('transaction_status')
                     ->label('Status')
-                    ->options([
-                        'draft' => 'Draft',
-                        'received' => 'Menunggu verifikasi',
-                        'in_progress' => 'Barang terverifikasi',
-                        'in_inspection' => 'Barang terverifikasi',
-                        'completed' => 'Selesai',
-                    ]),
+                    ->options(BuybackTransaction::transactionStatusFilterOptions())
+                    ->query(fn (Builder $query, array $data): Builder => $query->filterByTransactionStatus(
+                        $data['value'] ?? null,
+                    )),
                 SelectFilter::make('channel_id')
                     ->label('Channel')
                     ->relationship('channel', 'channel_name')

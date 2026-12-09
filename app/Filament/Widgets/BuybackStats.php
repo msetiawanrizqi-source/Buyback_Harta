@@ -27,10 +27,16 @@ class BuybackStats extends BaseWidget
             ->where('result_status', 'rejected')
             ->count();
         $completedCount = BuybackTransaction::query()
-            ->where('transaction_status', 'completed')
+            ->whereIn(
+                'transaction_status',
+                BuybackTransaction::TRANSACTION_STATUS_GROUPS['completed']['statuses'],
+            )
             ->count();
         $inProgressCount = BuybackTransaction::query()
-            ->whereIn('transaction_status', ['in_progress', 'in_inspection'])
+            ->whereIn(
+                'transaction_status',
+                BuybackTransaction::TRANSACTION_STATUS_GROUPS['in_progress']['statuses'],
+            )
             ->count();
 
         return [
@@ -38,8 +44,11 @@ class BuybackStats extends BaseWidget
                 ->description('Seluruh transaksi buyback terdaftar')
                 ->icon('heroicon-o-clipboard-document-list')
                 ->color('primary'),
-            Stat::make('Menunggu Verifikasi', BuybackTransaction::query()
-                ->where('transaction_status', 'received')
+            Stat::make(BuybackTransaction::transactionStatusLabel('received'), BuybackTransaction::query()
+                ->whereIn(
+                    'transaction_status',
+                    BuybackTransaction::TRANSACTION_STATUS_GROUPS['received']['statuses'],
+                )
                 ->count())
                 ->description('Transaksi yang baru diterima')
                 ->icon('heroicon-o-clock')
@@ -48,7 +57,7 @@ class BuybackStats extends BaseWidget
                 ->description('Tidak ada aktivitas lebih dari 24 jam')
                 ->icon('heroicon-o-exclamation-triangle')
                 ->color('danger'),
-            Stat::make('Transaksi Berjalan', $inProgressCount)
+            Stat::make(BuybackTransaction::transactionStatusLabel('in_progress'), $inProgressCount)
                 ->description('Verifikasi atau pemeriksaan sedang berlangsung')
                 ->icon('heroicon-o-arrow-path')
                 ->color('primary'),
@@ -64,7 +73,7 @@ class BuybackStats extends BaseWidget
                 ->description('Barang yang gagal pemeriksaan QC')
                 ->icon('heroicon-o-x-circle')
                 ->color('danger'),
-            Stat::make('Transaksi Selesai', $completedCount)
+            Stat::make(BuybackTransaction::transactionStatusLabel('completed'), $completedCount)
                 ->description('Transaksi buyback telah diselesaikan')
                 ->icon('heroicon-o-check-circle')
                 ->color('success'),

@@ -75,12 +75,7 @@ class BuybackTransactionResource extends Resource
                             ->required(),
                         Select::make('transaction_status')
                             ->label('Status transaksi')
-                            ->options([
-                            
-                                'received' => 'Menunggu Verifikasi',
-                                'in_progress' => 'Sedang Diproses',
-                                'completed' => 'Selesai',
-                            ])
+                            ->options(BuybackTransaction::transactionStatusFilterOptions())
                             ->default('draft')
                             ->required(),
                         Hidden::make('expected_item_count')
@@ -194,13 +189,11 @@ class BuybackTransactionResource extends Resource
                     ->suffix(' barang'),
                 TextColumn::make('transaction_status')
                     ->label('Status')
-                    ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'in_progress', 'in_inspection' => 'Barang terverifikasi',
-                        'received' => 'Menunggu verifikasi',
-                        'completed' => 'Selesai',
-                        default => str($state)->headline()->toString(),
-                    })
-                    ->badge(),
+                    ->formatStateUsing(fn (string $state): string => BuybackTransaction::transactionStatusLabel($state))
+                    ->badge()
+                    ->color(fn (BuybackTransaction $record): string => BuybackTransaction::transactionStatusColor(
+                        $record->transaction_status,
+                    )),
                 TextColumn::make('workflow_delay')
                     ->label('Peringatan')
                     ->state(fn (BuybackTransaction $record): ?string => $record->isWorkflowStale()
@@ -224,11 +217,10 @@ class BuybackTransactionResource extends Resource
                     ->query(fn (Builder $query): Builder => $query->stale()),
                 SelectFilter::make('transaction_status')
                     ->label('Status')
-                    ->options([
-                        'received' => 'Menunggu Verifikasi',
-                        'in_progress' => 'Sedang Diproses',
-                        'completed' => 'Selesai',
-                    ]),
+                    ->options(BuybackTransaction::transactionStatusFilterOptions())
+                    ->query(fn (Builder $query, array $data): Builder => $query->filterByTransactionStatus(
+                        $data['value'] ?? null,
+                    )),
             ])
             ->actions([
                 Action::make('continueInspection')

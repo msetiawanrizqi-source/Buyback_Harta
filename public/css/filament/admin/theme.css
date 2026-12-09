@@ -1696,6 +1696,25 @@ html::-webkit-scrollbar {
     color: #477956;
 }
 
+.buyback-completion-badge.is-success,
+.buyback-detail-badge.is-success,
+.buyback-detail-badge.is-complete {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.buyback-completion-badge.is-warning,
+.buyback-detail-badge.is-warning {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.buyback-completion-badge.is-primary,
+.buyback-detail-badge.is-primary {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
 .buyback-completion-table-wrap {
     overflow-x: auto;
     padding-top: 0.9rem;
@@ -3584,11 +3603,6 @@ html::-webkit-scrollbar {
     white-space: nowrap;
 }
 
-.buyback-detail-badge.is-complete {
-    background: #dcfce7;
-    color: #166534;
-}
-
 .buyback-detail-badge.is-rejected,
 .buyback-detail-inspection small.is-rejected {
     background: #fee2e2;
@@ -3736,9 +3750,33 @@ html::-webkit-scrollbar {
     border-color: #3f3f46;
 }
 
-.dark .buyback-detail-badge.is-complete {
+.dark .buyback-detail-badge.is-complete,
+.dark .buyback-detail-badge.is-success,
+.dark .buyback-completion-badge.is-success {
     background: #14532d;
     color: #bbf7d0;
+}
+
+.dark .buyback-detail-badge.is-warning,
+.dark .buyback-completion-badge.is-warning {
+    background: #713f12;
+    color: #fde68a;
+}
+
+.dark .buyback-detail-badge.is-primary,
+.dark .buyback-completion-badge.is-primary {
+    background: #1e3a8a;
+    color: #bfdbfe;
+}
+
+.dark .buyback-detail-badge.is-warning {
+    background: #713f12;
+    color: #fde68a;
+}
+
+.dark .buyback-detail-badge.is-primary {
+    background: #1e3a8a;
+    color: #bfdbfe;
 }
 
 .dark .buyback-detail-badge.is-rejected,

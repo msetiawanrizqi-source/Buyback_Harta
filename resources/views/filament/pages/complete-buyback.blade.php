@@ -39,9 +39,9 @@
                 </div>
                 <span @class([
                     'buyback-completion-badge',
-                    'is-approved' => $this->transaction->transaction_status === 'completed',
+                    'is-'.\App\Models\BuybackTransaction::transactionStatusColor($this->transaction->transaction_status) => true,
                 ])>
-                    {{ $this->transaction->transaction_status === 'completed' ? 'Transaksi selesai' : 'Siap diselesaikan' }}
+                    {{ \App\Models\BuybackTransaction::transactionStatusLabel($this->transaction->transaction_status) }}
                 </span>
             </div>
 

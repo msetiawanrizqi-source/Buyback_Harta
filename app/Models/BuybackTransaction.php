@@ -12,6 +12,27 @@ class BuybackTransaction extends Model
 {
     public const WORKFLOW_STALE_AFTER_HOURS = 24;
 
+    /**
+     * @var array<string, array{label: string, statuses: list<string>, color: string}>
+     */
+    public const TRANSACTION_STATUS_GROUPS = [
+        'received' => [
+            'label' => 'Menunggu Verifikasi',
+            'statuses' => ['draft', 'received'],
+            'color' => 'warning',
+        ],
+        'in_progress' => [
+            'label' => 'Sedang Diproses',
+            'statuses' => ['in_progress', 'in_inspection'],
+            'color' => 'primary',
+        ],
+        'completed' => [
+            'label' => 'Selesai',
+            'statuses' => ['completed'],
+            'color' => 'success',
+        ],
+    ];
+
     protected $primaryKey = 'transaction_id';
 
     protected $fillable = [
@@ -72,6 +93,47 @@ class BuybackTransaction extends Model
         return $query
             ->whereIn('transaction_status', ['received', 'in_progress', 'in_inspection'])
             ->where('status_updated_at', '<', $cutoff);
+    }
+
+    public function scopeFilterByTransactionStatus(Builder $query, ?string $status): Builder
+    {
+        $statuses = self::TRANSACTION_STATUS_GROUPS[$status]['statuses'] ?? null;
+
+        return $statuses === null
+            ? $query
+            : $query->whereIn('transaction_status', $statuses);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function transactionStatusFilterOptions(): array
+    {
+        return collect(self::TRANSACTION_STATUS_GROUPS)
+            ->mapWithKeys(fn (array $group, string $status): array => [$status => $group['label']])
+            ->all();
+    }
+
+    public static function transactionStatusLabel(?string $status): string
+    {
+        foreach (self::TRANSACTION_STATUS_GROUPS as $group) {
+            if (in_array($status, $group['statuses'], true)) {
+                return $group['label'];
+            }
+        }
+
+        return filled($status) ? str($status)->headline()->toString() : '—';
+    }
+
+    public static function transactionStatusColor(?string $status): string
+    {
+        foreach (self::TRANSACTION_STATUS_GROUPS as $group) {
+            if (in_array($status, $group['statuses'], true)) {
+                return $group['color'];
+            }
+        }
+
+        return 'gray';
     }
 
     public function isWorkflowStale(): bool

@@ -1041,13 +1041,13 @@ class FilamentDashboardTest extends TestCase
                 '2',
                 'Menunggu Verifikasi',
                 '1',
-                'Transaksi Berjalan',
+                'Sedang Diproses',
                 '0',
                 'Belum Diperiksa',
                 '1',
                 'Barang Ditolak',
                 '0',
-                'Transaksi Selesai',
+                'Selesai',
                 '1',
             ]);
 
@@ -1074,6 +1074,93 @@ class FilamentDashboardTest extends TestCase
             ->assertCanSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[0])])
             ->assertCanNotSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[1])])
             ->assertSee('1 belum diperiksa');
+    }
+
+    public function test_transaction_status_labels_and_filters_cover_all_persisted_statuses(): void
+    {
+        $user = $this->createUser('active');
+        $this->actingAs($user);
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Channel Status Test',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $transactionIds = [];
+        $persistedStatuses = collect(BuybackTransaction::TRANSACTION_STATUS_GROUPS)
+            ->flatMap(fn (array $group): array => $group['statuses'])
+            ->all();
+
+        foreach ($persistedStatuses as $index => $status) {
+            $transactionIds[] = DB::table('buyback_transactions')->insertGetId([
+                'transaction_number' => "BB-STATUS-{$index}",
+                'channel_id' => $channelId,
+                'created_by' => $user->user_id,
+                'received_date' => $now->toDateString(),
+                'letter_number' => "LETTER-STATUS-{$index}",
+                'expected_item_count' => 0,
+                'transaction_status' => $status,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], 'transaction_id');
+        }
+
+        $transactions = BuybackTransaction::query()
+            ->whereIn('transaction_id', $transactionIds)
+            ->get();
+
+        $this->assertSame([
+            'received' => 'Menunggu Verifikasi',
+            'in_progress' => 'Sedang Diproses',
+            'completed' => 'Selesai',
+        ], BuybackTransaction::transactionStatusFilterOptions());
+        $this->assertSame('Menunggu Verifikasi', BuybackTransaction::transactionStatusLabel('draft'));
+        $this->assertSame('Menunggu Verifikasi', BuybackTransaction::transactionStatusLabel('received'));
+        $this->assertSame('Sedang Diproses', BuybackTransaction::transactionStatusLabel('in_progress'));
+        $this->assertSame('Sedang Diproses', BuybackTransaction::transactionStatusLabel('in_inspection'));
+        $this->assertSame('Selesai', BuybackTransaction::transactionStatusLabel('completed'));
+        $this->assertSame('warning', BuybackTransaction::transactionStatusColor('received'));
+        $this->assertSame('primary', BuybackTransaction::transactionStatusColor('in_inspection'));
+        $this->assertSame('success', BuybackTransaction::transactionStatusColor('completed'));
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->assertCanSeeTableRecords($transactions)
+            ->assertSee('Menunggu Verifikasi')
+            ->assertSee('Sedang Diproses')
+            ->assertSee('Selesai');
+
+        Livewire::test(RecentBuybackTransactions::class)
+            ->assertCanSeeTableRecords($transactions)
+            ->assertSee('Menunggu Verifikasi')
+            ->assertSee('Sedang Diproses')
+            ->assertSee('Selesai');
+
+        foreach (BuybackTransaction::TRANSACTION_STATUS_GROUPS as $filterValue => $group) {
+            $matchingTransactions = $transactions
+                ->filter(fn (BuybackTransaction $transaction): bool => in_array(
+                    $transaction->transaction_status,
+                    $group['statuses'],
+                    true,
+                ));
+            $otherTransactions = $transactions->reject(fn (BuybackTransaction $transaction): bool => in_array(
+                $transaction->transaction_status,
+                $group['statuses'],
+                true,
+            ));
+
+            Livewire::test(ListBuybackTransactions::class)
+                ->filterTable('transaction_status', $filterValue)
+                ->assertCanSeeTableRecords($matchingTransactions)
+                ->assertCanNotSeeTableRecords($otherTransactions);
+
+            Livewire::test(RecentBuybackTransactions::class)
+                ->filterTable('transaction_status', $filterValue)
+                ->assertCanSeeTableRecords($matchingTransactions)
+                ->assertCanNotSeeTableRecords($otherTransactions);
+        }
     }
 
     public function test_stale_transactions_are_flagged_and_can_be_filtered(): void
@@ -1298,6 +1385,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Channel')
             ->assertSee('BB-DETAIL-001')
             ->assertSee('SURAT-DETAIL-001')
+            ->assertSee('Menunggu Verifikasi')
+            ->assertSee('buyback-detail-badge is-warning', false)
             ->assertSee('Rincian barang')
             ->assertSeeInOrder([
                 '<th>Barang / identitas</th>',
@@ -2306,11 +2395,11 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Total Transaksi')
             ->assertSee('Total Barang Terverifikasi')
             ->assertSee('Barang Ditolak')
-            ->assertSee('Transaksi Berjalan')
+            ->assertSee('Sedang Diproses')
             ->assertDontSee('Tren Transaksi Buyback Bulanan')
             ->assertSee('Riwayat Transaksi Buyback Terbaru')
             ->assertSee('BB-20261015-001')
-            ->assertSee('Selesai · 1 ditolak')
+            ->assertSee('Selesai · 1 belum diperiksa · 1 ditolak')
             ->assertDontSee('Ringkasan QC');
     }
 
@@ -2865,6 +2954,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('is-scrollable', false)
             ->assertSee('buyback-completion-items-card', false)
             ->assertSee('buyback-completion-totals', false)
+            ->assertSee('Menunggu Verifikasi')
+            ->assertSee('buyback-completion-badge is-warning', false)
             ->assertDontSee('KILOBAR-INTERNAL-ITEM')
             ->assertSee('Kembali ke transaksi buyback')
             ->assertSee('href="'.url('/admin/buyback-transactions').'"', false)

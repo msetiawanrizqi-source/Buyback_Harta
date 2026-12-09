@@ -79,7 +79,7 @@
                 <strong>
                     <span @class([
                         'buyback-detail-badge',
-                        'is-complete' => $transaction->transaction_status === 'completed',
+                        'is-'.$this->transactionStatusColor($transaction->transaction_status) => true,
                     ])>
                         {{ $this->transactionStatusLabel($transaction->transaction_status) }}
                     </span>
