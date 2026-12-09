@@ -4,9 +4,12 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Pages\BuybackTransactionDetails;
 use App\Models\BuybackTransaction;
+use App\Models\Department;
+use App\Models\User;
 use Filament\Forms\Components\DatePicker;
 use Filament\Tables\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -15,6 +18,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 class RecentBuybackTransactions extends BaseWidget
 {
+    use ScopesDashboardDataByDepartment;
+
     protected static bool $isLazy = false;
 
     protected static ?string $heading = 'Riwayat Transaksi Buyback Terbaru';
@@ -25,12 +30,17 @@ class RecentBuybackTransactions extends BaseWidget
 
     public function table(Table $table): Table
     {
+        $transactions = $this->scopeDashboardQueryToDepartment(
+            BuybackTransaction::query(),
+            'creator',
+        );
+
         return $table
             ->recordAction(null)
             ->recordUrl(null)
             ->searchPlaceholder('Cari nomor transaksi, channel, atau nomor surat')
             ->query(
-                BuybackTransaction::query()
+                $transactions
                     ->with(['channel', 'creator.department'])
                     ->withCount('items')
                     ->withCount([
@@ -93,6 +103,48 @@ class RecentBuybackTransactions extends BaseWidget
                     ->placeholder('-'),
             ])
             ->filters([
+                SelectFilter::make('department_id')
+                    ->label('Departemen')
+                    ->options(fn (): array => Department::query()
+                        ->orderBy('department_name')
+                        ->pluck('department_name', 'department_id')
+                        ->all())
+                    ->query(function (Builder $query, array $data): Builder {
+                        $departmentId = $data['value'] ?? null;
+
+                        return blank($departmentId)
+                            ? $query
+                            : $query->whereHas(
+                                'creator',
+                                fn (Builder $creatorQuery): Builder => $creatorQuery->where(
+                                    'department_id',
+                                    $departmentId,
+                                ),
+                            );
+                    })
+                    ->visible(fn (): bool => $this->isDashboardAdministrator()),
+                SelectFilter::make('created_by')
+                    ->label('Pelaksana')
+                    ->options(function (HasTable $livewire): array {
+                        $user = auth()->user();
+                        $departmentId = $this->isDashboardAdministrator()
+                            ? $livewire->getTableFilterState('department_id')['value'] ?? null
+                            : $user?->department_id;
+
+                        if (blank($departmentId)) {
+                            return [];
+                        }
+
+                        return User::query()
+                            ->where('department_id', $departmentId)
+                            ->orderBy('full_name')
+                            ->pluck('full_name', 'user_id')
+                            ->all();
+                    })
+                    ->searchable()
+                    ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null)
+                        ? $query
+                        : $query->where('created_by', $data['value'])),
                 Filter::make('stale')
                     ->label('Tertunda lebih dari 24 jam')
                     ->query(fn (Builder $query): Builder => $query->stale()),
@@ -105,11 +157,6 @@ class RecentBuybackTransactions extends BaseWidget
                 SelectFilter::make('channel_id')
                     ->label('Channel')
                     ->relationship('channel', 'channel_name')
-                    ->searchable()
-                    ->preload(),
-                SelectFilter::make('created_by')
-                    ->label('Pelaksana')
-                    ->relationship('creator', 'full_name')
                     ->searchable()
                     ->preload(),
                 Filter::make('received_date')

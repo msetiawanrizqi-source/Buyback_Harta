@@ -14,6 +14,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 class WeightDiscrepancies extends BaseWidget
 {
+    use ScopesDashboardDataByDepartment;
+
     public const float TOLERANCE_GRAMS = 0.010;
 
     protected static bool $isLazy = false;
@@ -31,7 +33,10 @@ class WeightDiscrepancies extends BaseWidget
             ->recordUrl(null)
             ->searchPlaceholder('Cari nomor transaksi atau kode barang')
             ->query(
-                BuybackItem::query()
+                $this->scopeDashboardQueryToDepartment(
+                    BuybackItem::query(),
+                    'transaction.creator',
+                )
                     ->select('buyback_items.*')
                     ->join('inspections', 'inspections.item_id', '=', 'buyback_items.item_id')
                     ->join('inspection_details', 'inspection_details.inspection_id', '=', 'inspections.inspection_id')

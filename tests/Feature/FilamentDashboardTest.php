@@ -1034,6 +1034,7 @@ class FilamentDashboardTest extends TestCase
             'updated_at' => $now,
         ]);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
 
         Livewire::test(BuybackStats::class)
             ->assertSeeInOrder([
@@ -1074,6 +1075,241 @@ class FilamentDashboardTest extends TestCase
             ->assertCanSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[0])])
             ->assertCanNotSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[1])])
             ->assertSee('1 belum diperiksa');
+    }
+
+    public function test_dashboard_data_and_performer_options_are_scoped_to_non_admin_department(): void
+    {
+        $now = now();
+        $mis = Department::query()->create([
+            'department_name' => 'MIS',
+            'status' => 'active',
+        ]);
+        $retail = Department::query()->create([
+            'department_name' => 'Retail',
+            'status' => 'active',
+        ]);
+        $operator = $this->createUser('active');
+        $operatorRole = Role::query()->firstOrCreate(
+            ['role_name' => 'Operator Buyback'],
+            ['status' => 'active'],
+        );
+        $operator->update([
+            'email' => 'joni.mis@example.test',
+            'full_name' => 'Joni Hendrawan',
+            'department_id' => $mis->department_id,
+            'role_id' => $operatorRole->role_id,
+        ]);
+        $operator->syncRoles('Operator Buyback');
+        $misColleague = $this->createUser('pending');
+        $misColleague->update([
+            'email' => 'mis.colleague@example.test',
+            'department_id' => $mis->department_id,
+        ]);
+
+        $retailUser = $this->createUser('inactive');
+        $retailUser->update([
+            'email' => 'retail.operator@example.test',
+            'department_id' => $retail->department_id,
+        ]);
+
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Dashboard Department Scope',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $misTransaction = $this->createDashboardTransaction(
+            $operator,
+            $channelId,
+            'BB-DASH-MIS',
+            'received',
+        );
+        $retailTransaction = $this->createDashboardTransaction(
+            $retailUser,
+            $channelId,
+            'BB-DASH-RETAIL',
+            'completed',
+        );
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Dashboard Gold',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        DB::table('buyback_items')->insert([
+            [
+                'transaction_id' => $misTransaction->transaction_id,
+                'gold_type_id' => $goldTypeId,
+                'identification_method' => 'barcode',
+                'identification_code' => 'DASH-MIS-ITEM',
+                'weight_snapshot' => null,
+                'item_status' => 'pending',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'transaction_id' => $retailTransaction->transaction_id,
+                'gold_type_id' => $goldTypeId,
+                'identification_method' => 'barcode',
+                'identification_code' => 'DASH-RETAIL-ITEM',
+                'weight_snapshot' => '10.000',
+                'item_status' => 'rejected',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+        ]);
+
+        app(InspectionChecklistSeeder::class)->run();
+        $retailItemId = DB::table('buyback_items')
+            ->where('identification_code', 'DASH-RETAIL-ITEM')
+            ->value('item_id');
+        $inspectionId = DB::table('inspections')->insertGetId([
+            'item_id' => $retailItemId,
+            'inspected_by' => $retailUser->user_id,
+            'result_status' => 'rejected',
+            'inspected_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'inspection_id');
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspectionId,
+            'checklist_id' => $this->checklistId($goldTypeId, 'Berat Emas'),
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'fail',
+            'manual_value' => '10.020',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($operator);
+
+        Livewire::test(BuybackStats::class)
+            ->assertSeeInOrder([
+                'Total Transaksi',
+                '1',
+                'Menunggu Verifikasi',
+                '1',
+                'Transaksi Tertunda',
+                '0',
+                'Sedang Diproses',
+                '0',
+                'Total Barang Terverifikasi',
+                '0',
+                'Belum Diperiksa',
+                '1',
+                'Barang Ditolak',
+                '0',
+                'Selesai',
+                '0',
+            ]);
+
+        $table = Livewire::test(RecentBuybackTransactions::class)
+            ->assertTableFilterHidden('department_id')
+            ->assertTableFilterVisible('created_by')
+            ->assertCanSeeTableRecords([$misTransaction])
+            ->assertCanNotSeeTableRecords([$retailTransaction]);
+
+        $this->assertSame(
+            [$operator->user_id, $misColleague->user_id],
+            array_keys($table->instance()->getTable()->getFilter('created_by')->getOptions()),
+        );
+
+        Livewire::test(WeightDiscrepancies::class)
+            ->assertCountTableRecords(0)
+            ->assertDontSee('DASH-RETAIL-ITEM');
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertSee('BB-DASH-MIS')
+            ->assertDontSee('BB-DASH-RETAIL')
+            ->assertDontSee('DASH-RETAIL-ITEM');
+    }
+
+    public function test_dashboard_administrators_see_all_departments_and_filter_performers_by_department(): void
+    {
+        $now = now();
+        $admin = $this->createUser('active');
+        $mis = Department::query()->create([
+            'department_name' => 'MIS',
+            'status' => 'active',
+        ]);
+        $retail = Department::query()->create([
+            'department_name' => 'Retail',
+            'status' => 'active',
+        ]);
+        $misUser = $this->createUser('inactive');
+        $misUser->update([
+            'email' => 'mis.operator@example.test',
+            'department_id' => $mis->department_id,
+        ]);
+        $retailUser = $this->createUser('pending');
+        $retailUser->update([
+            'email' => 'retail.operator@example.test',
+            'department_id' => $retail->department_id,
+        ]);
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Dashboard Admin Scope',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $misTransaction = $this->createDashboardTransaction(
+            $misUser,
+            $channelId,
+            'BB-ADMIN-MIS',
+            'received',
+        );
+        $retailTransaction = $this->createDashboardTransaction(
+            $retailUser,
+            $channelId,
+            'BB-ADMIN-RETAIL',
+            'completed',
+        );
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin);
+
+        Livewire::test(BuybackStats::class)
+            ->assertSeeInOrder([
+                'Total Transaksi',
+                '2',
+                'Menunggu Verifikasi',
+                '1',
+                'Transaksi Tertunda',
+                '0',
+                'Sedang Diproses',
+                '0',
+                'Total Barang Terverifikasi',
+                '0',
+                'Belum Diperiksa',
+                '0',
+                'Barang Ditolak',
+                '0',
+                'Selesai',
+                '1',
+            ]);
+
+        $table = Livewire::test(RecentBuybackTransactions::class)
+            ->assertTableFilterVisible('department_id')
+            ->assertTableFilterVisible('created_by')
+            ->assertCanSeeTableRecords([$misTransaction, $retailTransaction]);
+
+        $this->assertSame(
+            ['department_id', 'created_by'],
+            array_slice(array_keys($table->instance()->getTable()->getFilters(withHidden: true)), 0, 2),
+        );
+        $this->assertSame([], $table->instance()->getTable()->getFilter('created_by')->getOptions());
+
+        $misTable = $table
+            ->filterTable('department_id', $mis->department_id)
+            ->assertCanSeeTableRecords([$misTransaction])
+            ->assertCanNotSeeTableRecords([$retailTransaction]);
+
+        $this->assertSame(
+            [$misUser->user_id],
+            array_keys($misTable->instance()->getTable()->getFilter('created_by')->getOptions()),
+        );
     }
 
     public function test_transaction_status_labels_and_filters_cover_all_persisted_statuses(): void
@@ -1161,144 +1397,6 @@ class FilamentDashboardTest extends TestCase
                 ->assertCanSeeTableRecords($matchingTransactions)
                 ->assertCanNotSeeTableRecords($otherTransactions);
         }
-    }
-
-    public function test_transaction_list_filters_and_query_are_scoped_by_role_department(): void
-    {
-        $businessOperations = Department::query()->create([
-            'department_name' => 'BO',
-            'status' => 'active',
-        ]);
-        $retail = Department::query()->create([
-            'department_name' => 'Retail',
-            'status' => 'active',
-        ]);
-
-        $admin = $this->createUser('active');
-        $admin->update([
-            'email' => 'buyback-admin-scope@example.test',
-            'department_id' => $businessOperations->department_id,
-            'role_id' => Role::query()->create([
-                'role_name' => 'Admin',
-                'status' => 'active',
-            ])->role_id,
-        ]);
-
-        $operator = $this->createUser('active');
-        $operator->update(['email' => 'buyback-operator-scope@example.test']);
-        $operator->syncRoles('Operator Buyback');
-        $operator->update([
-            'department_id' => $businessOperations->department_id,
-            'role_id' => Role::query()->create([
-                'role_name' => 'Operator BB',
-                'status' => 'active',
-            ])->role_id,
-        ]);
-
-        $retailUser = $this->createUser('active');
-        $retailUser->update(['email' => 'buyback-retail-scope@example.test']);
-        $retailUser->syncRoles('Operator Buyback');
-        $retailUser->update([
-            'department_id' => $retail->department_id,
-            'role_id' => $operator->role_id,
-        ]);
-
-        $now = now();
-        $channelId = DB::table('channels')->insertGetId([
-            'channel_name' => 'Channel Role Scope',
-            'status' => 'active',
-            'created_at' => $now,
-            'updated_at' => $now,
-        ], 'channel_id');
-        $businessOperationsTransactionId = DB::table('buyback_transactions')->insertGetId([
-            'transaction_number' => 'BB-ROLE-BO',
-            'channel_id' => $channelId,
-            'created_by' => $operator->user_id,
-            'received_date' => $now->toDateString(),
-            'letter_number' => 'LETTER-ROLE-BO',
-            'expected_item_count' => 0,
-            'transaction_status' => 'received',
-            'created_at' => $now,
-            'updated_at' => $now,
-        ], 'transaction_id');
-        $retailTransactionId = DB::table('buyback_transactions')->insertGetId([
-            'transaction_number' => 'BB-ROLE-RETAIL',
-            'channel_id' => $channelId,
-            'created_by' => $retailUser->user_id,
-            'received_date' => $now->toDateString(),
-            'letter_number' => 'LETTER-ROLE-RETAIL',
-            'expected_item_count' => 0,
-            'transaction_status' => 'received',
-            'created_at' => $now,
-            'updated_at' => $now,
-        ], 'transaction_id');
-        $businessOperationsTransaction = BuybackTransaction::query()->findOrFail(
-            $businessOperationsTransactionId,
-        );
-        $retailTransaction = BuybackTransaction::query()->findOrFail($retailTransactionId);
-
-        Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs($admin);
-
-        $adminTable = Livewire::test(ListBuybackTransactions::class)
-            ->assertTableFilterVisible('department_id')
-            ->assertTableFilterVisible('created_by')
-            ->assertCanSeeTableRecords([$businessOperationsTransaction, $retailTransaction]);
-
-        $this->assertSame(
-            ['department_id', 'created_by'],
-            array_slice(
-                array_keys($adminTable->instance()->getTable()->getFilters(withHidden: true)),
-                0,
-                2,
-            ),
-        );
-
-        $this->assertSame(
-            [],
-            $adminTable->instance()->getTable()->getFilter('created_by')->getOptions(),
-        );
-
-        $businessOperationsAdminTable = Livewire::test(ListBuybackTransactions::class)
-            ->filterTable('department_id', $businessOperations->department_id)
-            ->assertCanSeeTableRecords([$businessOperationsTransaction])
-            ->assertCanNotSeeTableRecords([$retailTransaction]);
-
-        $this->assertEqualsCanonicalizing(
-            [$admin->user_id, $operator->user_id],
-            array_keys($businessOperationsAdminTable->instance()->getTable()->getFilter('created_by')->getOptions()),
-        );
-
-        $retailAdminTable = Livewire::test(ListBuybackTransactions::class)
-            ->filterTable('department_id', $retail->department_id)
-            ->assertSet('tableFilters.department_id.value', $retail->department_id)
-            ->assertCanSeeTableRecords([$retailTransaction])
-            ->assertCanNotSeeTableRecords([$businessOperationsTransaction]);
-
-        $this->assertSame(
-            [$retailUser->user_id],
-            array_keys($retailAdminTable->instance()->getTable()->getFilter('created_by')->getOptions()),
-        );
-
-        $this->actingAs($operator);
-
-        $operatorTable = Livewire::test(ListBuybackTransactions::class)
-            ->assertTableFilterHidden('department_id')
-            ->assertTableFilterVisible('created_by')
-            ->assertCanSeeTableRecords([$businessOperationsTransaction])
-            ->assertCanNotSeeTableRecords([$retailTransaction]);
-
-        $this->assertEqualsCanonicalizing(
-            [$admin->user_id, $operator->user_id],
-            array_keys($operatorTable->instance()->getTable()->getFilter('created_by')->getOptions()),
-        );
-
-        $operatorTable->set('tableFilters.department_id.value', $retail->department_id)
-            ->assertCanSeeTableRecords([$businessOperationsTransaction])
-            ->assertCanNotSeeTableRecords([$retailTransaction]);
-
-        $operatorTable->filterTable('created_by', $retailUser->user_id)
-            ->assertCanNotSeeTableRecords([$retailTransaction]);
     }
 
     public function test_stale_transactions_are_flagged_and_can_be_filtered(): void
@@ -5767,6 +5865,28 @@ class FilamentDashboardTest extends TestCase
         $user->assignRole('Administrator');
 
         return $user;
+    }
+
+    private function createDashboardTransaction(
+        User $creator,
+        int $channelId,
+        string $number,
+        string $status,
+    ): BuybackTransaction {
+        $now = now();
+        $transactionId = DB::table('buyback_transactions')->insertGetId([
+            'transaction_number' => $number,
+            'channel_id' => $channelId,
+            'created_by' => $creator->user_id,
+            'received_date' => $now->toDateString(),
+            'letter_number' => "LETTER-{$number}",
+            'expected_item_count' => 1,
+            'transaction_status' => $status,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'transaction_id');
+
+        return BuybackTransaction::query()->findOrFail($transactionId);
     }
 
     private function signIn(): User

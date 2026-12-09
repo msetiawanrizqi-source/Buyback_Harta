@@ -10,29 +10,43 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class BuybackStats extends BaseWidget
 {
+    use ScopesDashboardDataByDepartment;
+
     protected static bool $isLazy = false;
 
     protected static ?int $sort = 1;
 
     protected function getStats(): array
     {
-        $itemCount = BuybackItem::query()->count();
-        $pendingItemCount = BuybackItem::query()
+        $transactions = $this->scopeDashboardQueryToDepartment(
+            BuybackTransaction::query(),
+            'creator',
+        );
+        $items = $this->scopeDashboardQueryToDepartment(
+            BuybackItem::query(),
+            'transaction.creator',
+        );
+        $inspections = $this->scopeDashboardQueryToDepartment(
+            Inspection::query(),
+            'item.transaction.creator',
+        );
+        $itemCount = (clone $items)->count();
+        $pendingItemCount = (clone $items)
             ->where('item_status', 'pending')
             ->count();
-        $verifiedItemCount = BuybackItem::query()
+        $verifiedItemCount = (clone $items)
             ->whereNot('item_status', 'pending')
             ->count();
-        $rejectedItemCount = Inspection::query()
+        $rejectedItemCount = (clone $inspections)
             ->where('result_status', 'rejected')
             ->count();
-        $completedCount = BuybackTransaction::query()
+        $completedCount = (clone $transactions)
             ->whereIn(
                 'transaction_status',
                 BuybackTransaction::TRANSACTION_STATUS_GROUPS['completed']['statuses'],
             )
             ->count();
-        $inProgressCount = BuybackTransaction::query()
+        $inProgressCount = (clone $transactions)
             ->whereIn(
                 'transaction_status',
                 BuybackTransaction::TRANSACTION_STATUS_GROUPS['in_progress']['statuses'],
@@ -40,11 +54,11 @@ class BuybackStats extends BaseWidget
             ->count();
 
         return [
-            Stat::make('Total Transaksi', BuybackTransaction::query()->count())
+            Stat::make('Total Transaksi', (clone $transactions)->count())
                 ->description('Seluruh transaksi buyback terdaftar')
                 ->icon('heroicon-o-clipboard-document-list')
                 ->color('primary'),
-            Stat::make(BuybackTransaction::transactionStatusLabel('received'), BuybackTransaction::query()
+            Stat::make(BuybackTransaction::transactionStatusLabel('received'), (clone $transactions)
                 ->whereIn(
                     'transaction_status',
                     BuybackTransaction::TRANSACTION_STATUS_GROUPS['received']['statuses'],
@@ -53,7 +67,7 @@ class BuybackStats extends BaseWidget
                 ->description('Transaksi yang baru diterima')
                 ->icon('heroicon-o-clock')
                 ->color('warning'),
-            Stat::make('Transaksi Tertunda', BuybackTransaction::stale()->count())
+            Stat::make('Transaksi Tertunda', (clone $transactions)->stale()->count())
                 ->description('Tidak ada aktivitas lebih dari 24 jam')
                 ->icon('heroicon-o-exclamation-triangle')
                 ->color('danger'),
