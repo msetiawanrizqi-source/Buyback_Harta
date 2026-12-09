@@ -10,6 +10,7 @@ use App\Filament\Pages\InspectionRecommendationsPage;
 use App\Filament\Pages\ManualInspectionChecklistPage;
 use App\Filament\Pages\ReceiveBuybackTransaction;
 use App\Filament\Pages\VerifyBuyback;
+use App\Filament\Resources\BuybackItemResource;
 use App\Filament\Resources\BuybackItemResource\Pages\ListBuybackItems;
 use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
 use App\Filament\Resources\GoldTypeResource\Pages\CreateGoldType;
@@ -1445,6 +1446,9 @@ class FilamentDashboardTest extends TestCase
             ['received' => 'Menunggu Verifikasi', 'in_progress' => 'Sedang Diproses'],
             $activeTransactionsPage->instance()->getTable()->getFilter('transaction_status')->getOptions(),
         );
+
+        $this->assertSame('Buyback Selesai', BuybackItemResource::getNavigationLabel());
+        $this->assertSame('Transaksi Buyback Selesai', BuybackItemResource::getPluralModelLabel());
 
         Livewire::test(ListBuybackItems::class)
             ->assertCanSeeTableRecords($completedTransactions)

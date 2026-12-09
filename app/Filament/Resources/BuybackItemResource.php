@@ -29,7 +29,7 @@ class BuybackItemResource extends Resource
 
     protected static ?string $navigationGroup = 'Operasional';
 
-    protected static ?string $navigationLabel = 'Transaksi Buyback Selesai';
+    protected static ?string $navigationLabel = 'Buyback Selesai';
 
     protected static ?int $navigationSort = 2;
 
