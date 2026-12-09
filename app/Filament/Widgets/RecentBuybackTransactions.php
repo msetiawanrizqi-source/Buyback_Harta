@@ -55,6 +55,7 @@ class RecentBuybackTransactions extends BaseWidget
                     ])
                     ->orderByDesc('received_date')
                     ->orderByDesc('transaction_id')
+                    ->limit(5)
             )
             ->columns([
                 TextColumn::make('transaction_number')
@@ -186,7 +187,6 @@ class RecentBuybackTransactions extends BaseWidget
                     ])),
             ])
             ->defaultSort('received_date', 'desc')
-            ->paginated([8, 15, 25])
-            ->defaultPaginationPageOption(8);
+            ->paginated(false);
     }
 }

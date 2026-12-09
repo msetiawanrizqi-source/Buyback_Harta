@@ -8,6 +8,7 @@ use App\Filament\Pages\InspectBuyback;
 use App\Filament\Pages\VerifyBuyback;
 use App\Filament\Resources\BuybackTransactionResource\Pages;
 use App\Filament\Resources\Concerns\AuthorizesFilamentResource;
+use App\Filament\Resources\Concerns\ScopesBuybackTransactionsByDepartment;
 use App\Models\BuybackTransaction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
@@ -30,6 +31,7 @@ use Illuminate\Database\Eloquent\Builder;
 class BuybackTransactionResource extends Resource
 {
     use AuthorizesFilamentResource;
+    use ScopesBuybackTransactionsByDepartment;
 
     protected static string $permissionPrefix = 'transactions';
 
@@ -217,7 +219,10 @@ class BuybackTransactionResource extends Resource
                     ->query(fn (Builder $query): Builder => $query->stale()),
                 SelectFilter::make('transaction_status')
                     ->label('Status')
-                    ->options(BuybackTransaction::transactionStatusFilterOptions())
+                    ->options(array_diff_key(
+                        BuybackTransaction::transactionStatusFilterOptions(),
+                        ['completed' => true],
+                    ))
                     ->query(fn (Builder $query, array $data): Builder => $query->filterByTransactionStatus(
                         $data['value'] ?? null,
                     )),
@@ -248,6 +253,15 @@ class BuybackTransactionResource extends Resource
                 fn (Builder $query): Builder => $query
                     ->orderByDesc('received_date')
                     ->orderByDesc('transaction_id'),
+            );
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        return static::scopeBuybackTransactionsToDepartment(parent::getEloquentQuery())
+            ->whereNotIn(
+                'transaction_status',
+                BuybackTransaction::TRANSACTION_STATUS_GROUPS['completed']['statuses'],
             );
     }
 

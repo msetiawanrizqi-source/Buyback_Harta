@@ -16,7 +16,7 @@
                 icon="heroicon-o-arrow-left"
                 href="{{ \App\Filament\Resources\BuybackItemResource::getUrl('index') }}"
             >
-                Kembali ke daftar barang
+                Kembali ke transaksi buyback selesai
             </x-filament::button>
         </section>
 
