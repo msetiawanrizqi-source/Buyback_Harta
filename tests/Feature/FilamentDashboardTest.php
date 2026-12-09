@@ -4879,15 +4879,53 @@ class FilamentDashboardTest extends TestCase
         $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        Livewire::withQueryParams([
+        $inspection = Livewire::withQueryParams([
             'transaction' => $transactionId,
             'item' => $itemId,
         ])
             ->test(InspectBuyback::class)
-            ->set("checklistValues.{$bullionChecklistId}", 'present')
-            ->call('saveInspection', 'approved')
-            ->assertHasErrors(["checklistValues.{$weightChecklistId}" => 'required'])
-            ->set("checklistValues.{$weightChecklistId}", '1.000')
+            ->call('openInspection', $itemId);
+        $bullionChecklistRow = [];
+        $this->assertSame(
+            1,
+            preg_match(
+                '/<tr wire:key="qc-matrix-checklist-'.$itemId.'-'.$bullionChecklistId.'">(.*?)<\/tr>/s',
+                $inspection->html(),
+                $bullionChecklistRow,
+            ),
+        );
+        $this->assertStringNotContainsString('is-invalid', $bullionChecklistRow[1]);
+
+        $inspection->call('saveInspection', 'approved')
+            ->assertHasErrors(["checklistValues.{$bullionChecklistId}" => 'required']);
+
+        $bullionChecklistRow = [];
+        $this->assertSame(
+            1,
+            preg_match(
+                '/<tr wire:key="qc-matrix-checklist-'.$itemId.'-'.$bullionChecklistId.'">(.*?)<\/tr>/s',
+                $inspection->html(),
+                $bullionChecklistRow,
+            ),
+        );
+        $this->assertStringContainsString('qc-required-indicator is-invalid', $bullionChecklistRow[1]);
+
+        $inspection->call('setChecklistValue', $bullionChecklistId, 'present');
+        $bullionChecklistRow = [];
+        $this->assertSame(
+            1,
+            preg_match(
+                '/<tr wire:key="qc-matrix-checklist-'.$itemId.'-'.$bullionChecklistId.'">(.*?)<\/tr>/s',
+                $inspection->html(),
+                $bullionChecklistRow,
+            ),
+        );
+        $this->assertStringNotContainsString('is-invalid', $bullionChecklistRow[1]);
+
+        $inspection->call('saveInspection', 'approved')
+            ->assertHasErrors(["checklistValues.{$weightChecklistId}" => 'required']);
+
+        $inspection->set("checklistValues.{$weightChecklistId}", '1.000')
             ->call('saveInspection', 'approved')
             ->assertHasNoErrors();
 

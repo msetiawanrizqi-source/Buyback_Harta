@@ -551,7 +551,11 @@
                                                 <th scope="row">
                                                     <strong>{{ $checklist->checklist_name }}</strong>
                                                     @if ($checklist->is_required)
-                                                        <small>Wajib diisi</small>
+                                                        <small @class([
+                                                            'qc-required-indicator',
+                                                            'is-invalid' => $errors->has("checklistValues.{$checklistId}")
+                                                                && blank($checklistValue),
+                                                        ])>Wajib diisi</small>
                                                     @endif
                                                     @if ($checklist->input_type !== 'select' && $checklist->weight_percentage !== null)
                                                         <small>
