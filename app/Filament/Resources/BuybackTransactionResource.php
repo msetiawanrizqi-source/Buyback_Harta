@@ -77,7 +77,7 @@ class BuybackTransactionResource extends Resource
                             ->label('Status transaksi')
                             ->options([
                                 'draft' => 'Draft',
-                                'received' => 'Diterima',
+                                'received' => 'Menunggu Verifikasi',
                                 'in_progress' => 'Barang terverifikasi',
                                 'completed' => 'Selesai',
                             ])
@@ -226,7 +226,7 @@ class BuybackTransactionResource extends Resource
                     ->label('Status')
                     ->options([
                         'draft' => 'Draft',
-                        'received' => 'Diterima',
+                        'received' => 'Menunggu Verifikasi',
                         'in_progress' => 'Barang terverifikasi',
                     
                         'completed' => 'Selesai',
