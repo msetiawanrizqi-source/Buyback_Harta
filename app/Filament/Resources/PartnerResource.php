@@ -11,11 +11,12 @@ use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Form;
+use Filament\Forms\Set;
 use Filament\Resources\Resource;
+use Filament\Tables\Actions\Action;
 use Filament\Tables\Actions\DeleteAction;
 use Filament\Tables\Actions\EditAction;
 use Filament\Tables\Actions\ViewAction;
-use Filament\Tables\Columns\SelectColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -140,6 +141,22 @@ class PartnerResource extends Resource
         });
     }
 
+    public static function deleteDepartmentChannels(int $departmentId): void
+    {
+        ChannelDepartment::query()
+            ->where('department_id', $departmentId)
+            ->delete();
+    }
+
+    public static function updateDepartmentChannelStatus(int $departmentId, int $channelId, string $status): void
+    {
+        ChannelDepartment::query()
+            ->where('department_id', $departmentId)
+            ->where('channel_id', $channelId)
+            ->firstOrFail()
+            ->update(['status' => $status]);
+    }
+
     /**
      * @param  array<int, int|string>  $channelIds
      * @return array<int, array{status: string}>
@@ -174,23 +191,31 @@ class PartnerResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['department', 'channel']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query
+                ->whereIn(
+                    'channel_department.id',
+                    ChannelDepartment::query()
+                        ->selectRaw('MIN(id)')
+                        ->groupBy('department_id'),
+                )
+                ->with(['department.channels']))
             ->columns([
                 TextColumn::make('department.department_name')
                     ->label('Departemen')
                     ->searchable()
                     ->sortable(),
-                TextColumn::make('channel.channel_name')
+                TextColumn::make('partner_channels')
                     ->label('Partner (Channel)')
-                    ->searchable()
-                    ->sortable(),
-                SelectColumn::make('status')
-                    ->label('Status')
-                    ->options([
-                        'active' => 'Aktif',
-                        'inactive' => 'Nonaktif',
-                    ])
-                    ->rules(['required', Rule::in(['active', 'inactive'])]),
+                    ->state(fn (ChannelDepartment $record): array => $record->department->channels
+                        ->map(fn (Channel $channel): string => $channel->channel_name.' · '.(
+                            $channel->pivot->status === 'active' ? 'Aktif' : 'Nonaktif'
+                        ))
+                        ->all())
+                    ->badge()
+                    ->color(fn (string $state): string => str_ends_with($state, ' · Aktif') ? 'success' : 'gray')
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query
+                        ->whereHas('department.channels', fn (Builder $query): Builder => $query
+                            ->whereRaw('LOWER(channels.channel_name) LIKE ?', ['%'.mb_strtolower($search).'%']))),
             ])
             ->filters([
                 SelectFilter::make('status')
@@ -198,12 +223,66 @@ class PartnerResource extends Resource
                     ->options([
                         'active' => 'Aktif',
                         'inactive' => 'Nonaktif',
-                    ]),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => $query->when(
+                        $data['value'] ?? null,
+                        fn (Builder $query, string $status): Builder => $query->whereHas(
+                            'department.channels',
+                            fn (Builder $query): Builder => $query->where('channel_department.status', $status),
+                        ),
+                    )),
             ])
             ->actions([
-                ViewAction::make(),
+                ViewAction::make()
+                    ->mutateRecordDataUsing(fn (array $data, ChannelDepartment $record): array => [
+                        ...$data,
+                        'channel_ids' => $record->department->channels->sortBy('channel_id')->pluck('channel_id')->all(),
+                    ]),
                 EditAction::make(),
-                DeleteAction::make(),
+                Action::make('updatePartnerStatus')
+                    ->label('Ubah status partner')
+                    ->form([
+                        Select::make('channel_id')
+                            ->label('Partner (Channel)')
+                            ->options(fn (ChannelDepartment $record): array => $record->department->channels
+                                ->pluck('channel_name', 'channel_id')
+                                ->all())
+                            ->rules(fn (ChannelDepartment $record): array => [
+                                'required',
+                                Rule::exists('channel_department', 'channel_id')
+                                    ->where('department_id', $record->department_id),
+                            ])
+                            ->live()
+                            ->afterStateUpdated(function (mixed $state, Set $set, ChannelDepartment $record): void {
+                                $status = $record->department->channels
+                                    ->firstWhere('channel_id', (int) $state)
+                                    ?->pivot
+                                    ->status ?? 'active';
+
+                                $set('status', $status);
+                            })
+                            ->required(),
+                        Select::make('status')
+                            ->label('Status penugasan')
+                            ->options([
+                                'active' => 'Aktif',
+                                'inactive' => 'Nonaktif',
+                            ])
+                            ->default('active')
+                            ->rules(['required', Rule::in(['active', 'inactive'])])
+                            ->required(),
+                    ])
+                    ->fillForm(fn (ChannelDepartment $record): array => [
+                        'channel_id' => $record->channel_id,
+                        'status' => $record->status,
+                    ])
+                    ->action(fn (ChannelDepartment $record, array $data) => self::updateDepartmentChannelStatus(
+                        $record->department_id,
+                        (int) $data['channel_id'],
+                        $data['status'],
+                    )),
+                DeleteAction::make()
+                    ->action(fn (ChannelDepartment $record) => self::deleteDepartmentChannels($record->department_id)),
             ]);
     }
 

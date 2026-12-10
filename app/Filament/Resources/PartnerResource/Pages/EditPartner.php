@@ -15,7 +15,9 @@ class EditPartner extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            Actions\DeleteAction::make(),
+            Actions\DeleteAction::make()
+                ->action(fn (ChannelDepartment $record) => PartnerResource::deleteDepartmentChannels($record->department_id))
+                ->successRedirectUrl(PartnerResource::getUrl('index')),
         ];
     }
 

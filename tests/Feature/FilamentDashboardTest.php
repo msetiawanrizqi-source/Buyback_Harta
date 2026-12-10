@@ -40,6 +40,7 @@ use Database\Seeders\ChannelSeeder;
 use Database\Seeders\GoldTypeSeeder;
 use Database\Seeders\InspectionChecklistSeeder;
 use Database\Seeders\PermissionRoleSeeder;
+use Filament\Actions\DeleteAction as PageDeleteAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Auth\Login;
@@ -3296,6 +3297,10 @@ class FilamentDashboardTest extends TestCase
             'channel_name' => 'Second Managed Partner',
             'status' => 'active',
         ]);
+        $thirdChannel = Channel::query()->create([
+            'channel_name' => 'Third Managed Partner',
+            'status' => 'active',
+        ]);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         $this->get('/admin/partners')
@@ -3324,7 +3329,15 @@ class FilamentDashboardTest extends TestCase
             'status' => 'active',
         ]);
         Livewire::test(ListPartners::class)
-            ->assertCanSeeTableRecords([$operationsMapping]);
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$operationsMapping])
+            ->assertCanNotSeeTableRecords([$secondOperationsMapping])
+            ->assertSee('Managed Partner · Aktif')
+            ->assertSee('Second Managed Partner · Aktif')
+            ->mountTableAction('view', $operationsMapping)
+            ->assertTableActionDataSet([
+                'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
+            ]);
         $this->assertDatabaseHas('channel_department', [
             'channel_id' => $channel->channel_id,
             'department_id' => $operations->department_id,
@@ -3347,11 +3360,26 @@ class FilamentDashboardTest extends TestCase
             ->call('create')
             ->assertHasNoFormErrors();
 
-        $operationsMapping->update(['status' => 'inactive']);
+        Livewire::test(ListPartners::class)
+            ->searchTable('Second Managed Partner')
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$operationsMapping]);
+
+        Livewire::test(ListPartners::class)
+            ->callTableAction('updatePartnerStatus', $operationsMapping, data: [
+                'channel_id' => $channel->channel_id,
+                'status' => 'inactive',
+            ])
+            ->assertHasNoTableActionErrors();
+        Livewire::test(EditPartner::class, ['record' => $operationsMapping->getKey()])
+            ->assertFormSet([
+                'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
+            ]);
+
         Livewire::test(EditPartner::class, ['record' => $secondOperationsMapping->getKey()])
             ->fillForm([
                 'department_id' => $operations->department_id,
-                'channel_ids' => [$channel->channel_id],
+                'channel_ids' => [$channel->channel_id, $thirdChannel->channel_id],
             ])
             ->call('save')
             ->assertHasNoFormErrors();
@@ -3362,6 +3390,11 @@ class FilamentDashboardTest extends TestCase
             'status' => 'inactive',
         ]);
         $this->assertDatabaseHas('channel_department', [
+            'channel_id' => $thirdChannel->channel_id,
+            'department_id' => $operations->department_id,
+            'status' => 'active',
+        ]);
+        $this->assertDatabaseHas('channel_department', [
             'channel_id' => $channel->channel_id,
             'department_id' => $retail->department_id,
             'status' => 'active',
@@ -3369,6 +3402,29 @@ class FilamentDashboardTest extends TestCase
         $this->assertDatabaseMissing('channel_department', [
             'channel_id' => $secondChannel->channel_id,
             'department_id' => $operations->department_id,
+        ]);
+
+        Livewire::test(ListPartners::class)
+            ->callTableAction('delete', $operationsMapping);
+
+        $this->assertDatabaseMissing('channel_department', [
+            'department_id' => $operations->department_id,
+        ]);
+        $this->assertDatabaseHas('departments', [
+            'department_id' => $operations->department_id,
+        ]);
+
+        $retailMapping = ChannelDepartment::query()
+            ->where('department_id', $retail->department_id)
+            ->firstOrFail();
+        Livewire::test(EditPartner::class, ['record' => $retailMapping->getKey()])
+            ->callAction(PageDeleteAction::class);
+
+        $this->assertDatabaseMissing('channel_department', [
+            'department_id' => $retail->department_id,
+        ]);
+        $this->assertDatabaseHas('departments', [
+            'department_id' => $retail->department_id,
         ]);
 
         Livewire::test(CreatePartner::class)
