@@ -207,15 +207,26 @@ class PartnerResource extends Resource
                 TextColumn::make('partner_channels')
                     ->label('Partner (Channel)')
                     ->state(fn (ChannelDepartment $record): array => $record->department->channels
-                        ->map(fn (Channel $channel): string => $channel->channel_name.' · '.(
-                            $channel->pivot->status === 'active' ? 'Aktif' : 'Nonaktif'
-                        ))
+                        ->sortBy('channel_id')
+                        ->map(fn (Channel $channel): string => $channel->channel_name)
                         ->all())
                     ->badge()
-                    ->color(fn (string $state): string => str_ends_with($state, ' · Aktif') ? 'success' : 'gray')
+                    ->color('gray')
                     ->searchable(query: fn (Builder $query, string $search): Builder => $query
                         ->whereHas('department.channels', fn (Builder $query): Builder => $query
                             ->whereRaw('LOWER(channels.channel_name) LIKE ?', ['%'.mb_strtolower($search).'%']))),
+                TextColumn::make('partner_statuses')
+                    ->label('Status')
+                    ->state(fn (ChannelDepartment $record): array => $record->department->channels
+                        ->sortBy('channel_id')
+                        ->map(fn (Channel $channel): string => $channel->pivot->status === 'active' ? 'Aktif' : 'Nonaktif')
+                        ->all())
+                    ->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        'Aktif' => 'success',
+                        'Nonaktif' => 'gray',
+                        default => 'gray',
+                    }),
             ])
             ->filters([
                 SelectFilter::make('status')

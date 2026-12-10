@@ -3332,8 +3332,13 @@ class FilamentDashboardTest extends TestCase
             ->assertCountTableRecords(1)
             ->assertCanSeeTableRecords([$operationsMapping])
             ->assertCanNotSeeTableRecords([$secondOperationsMapping])
-            ->assertSee('Managed Partner · Aktif')
-            ->assertSee('Second Managed Partner · Aktif')
+            ->assertTableColumnExists('partner_channels')
+            ->assertTableColumnExists('partner_statuses')
+            ->assertTableColumnStateSet('partner_channels', ['Managed Partner', 'Second Managed Partner'], record: $operationsMapping)
+            ->assertTableColumnStateSet('partner_statuses', ['Aktif', 'Aktif'], record: $operationsMapping)
+            ->assertSee('Managed Partner')
+            ->assertSee('Second Managed Partner')
+            ->assertDontSee('Managed Partner · Aktif')
             ->mountTableAction('view', $operationsMapping)
             ->assertTableActionDataSet([
                 'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
@@ -3371,6 +3376,16 @@ class FilamentDashboardTest extends TestCase
                 'status' => 'inactive',
             ])
             ->assertHasNoTableActionErrors();
+        $this->assertDatabaseHas('channel_department', [
+            'channel_id' => $channel->channel_id,
+            'department_id' => $operations->department_id,
+            'status' => 'inactive',
+        ]);
+        $updatedOperationsMapping = ChannelDepartment::query()->findOrFail($operationsMapping->getKey());
+        Livewire::test(ListPartners::class)
+            ->assertTableColumnStateSet('partner_channels', ['Managed Partner', 'Second Managed Partner'], record: $updatedOperationsMapping)
+            ->assertTableColumnStateSet('partner_statuses', ['Nonaktif', 'Aktif'], record: $updatedOperationsMapping);
+
         Livewire::test(EditPartner::class, ['record' => $operationsMapping->getKey()])
             ->assertFormSet([
                 'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
@@ -3609,6 +3624,7 @@ class FilamentDashboardTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(ReceiveBuybackTransaction::class)
+            ->assertFormFieldIsVisible('department_id')
             ->assertSet('data.department_id', null)
             ->assertSet('data.channel_id', null)
             ->fillForm(['department_id' => $operations->department_id])
@@ -3630,6 +3646,10 @@ class FilamentDashboardTest extends TestCase
         $accessRole->syncPermissions(['buyback.receive']);
         $user->update(['role_id' => $legacyRole->role_id]);
         $user->syncRoles($accessRole);
+        $otherDepartment = Department::query()->create([
+            'department_name' => 'Other Reception Department',
+            'status' => 'active',
+        ]);
 
         $now = now();
         $channelId = DB::table('channels')->insertGetId([
@@ -3643,9 +3663,11 @@ class FilamentDashboardTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         $response = Livewire::test(ReceiveBuybackTransaction::class)
+            ->assertFormFieldIsHidden('department_id')
             ->assertSet('data.department_id', $user->department_id)
             ->assertSet('data.channel_id', $channelId)
             ->fillForm([
+                'department_id' => $otherDepartment->department_id,
                 'received_date' => '2026-10-19',
                 'letter_number' => 'OWN-DEPARTMENT-001',
                 'item_type_targets' => [[

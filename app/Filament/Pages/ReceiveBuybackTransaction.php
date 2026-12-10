@@ -73,7 +73,7 @@ class ReceiveBuybackTransaction extends Page implements HasForms
                             ->options(fn (): array => $this->availableDepartments())
                             ->searchable()
                             ->native(false)
-                            ->disabled(fn (): bool => ! $this->isDepartmentAdministrator())
+                            ->hidden(fn (): bool => ! $this->isDepartmentAdministrator())
                             ->dehydrated()
                             ->required()
                             ->live()
