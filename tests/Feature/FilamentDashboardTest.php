@@ -1535,6 +1535,9 @@ class FilamentDashboardTest extends TestCase
         $activeTransactionsPage = Livewire::test(ListBuybackTransactions::class)
             ->assertCanSeeTableRecords($activeTransactions)
             ->assertCanNotSeeTableRecords($completedTransactions)
+            ->assertTableColumnVisible('department_name')
+            ->assertTableFilterVisible('department_id')
+            ->assertTableColumnStateSet('department_name', $user->department->department_name, record: $activeTransactions->first())
             ->assertSee('Menunggu Verifikasi')
             ->assertSee('Sedang Diproses');
         $this->assertSame(
@@ -1550,9 +1553,13 @@ class FilamentDashboardTest extends TestCase
             ->assertCanNotSeeTableRecords($activeTransactions)
             ->assertSee('Transaksi Buyback Selesai')
             ->assertSee('Selesai')
+            ->assertTableColumnVisible('department_name')
+            ->assertTableFilterVisible('department_id')
+            ->assertTableColumnStateSet('department_name', $user->department->department_name, record: $completedTransactions->first())
             ->assertSeeInOrder([
                 'Nomor transaksi',
                 'Channel',
+                'Departemen',
                 'Tanggal penerimaan',
                 'Nomor surat',
                 'Jumlah barang',
@@ -1560,7 +1567,6 @@ class FilamentDashboardTest extends TestCase
                 'Catatan QC',
             ])
             ->assertDontSee('Pelaksana')
-            ->assertDontSee('Departemen')
             ->assertSee('Lihat detail');
 
         Livewire::test(RecentBuybackTransactions::class)
@@ -1650,9 +1656,13 @@ class FilamentDashboardTest extends TestCase
         $this->actingAs($operator);
 
         Livewire::test(ListBuybackItems::class)
+            ->assertTableColumnHidden('department_name')
+            ->assertTableFilterHidden('department_id')
             ->assertCanSeeTableRecords([$ownCompleted])
             ->assertCanNotSeeTableRecords([$otherCompleted, $ownActive, $otherActive, $departmentAssignedActive]);
         Livewire::test(ListBuybackTransactions::class)
+            ->assertTableColumnHidden('department_name')
+            ->assertTableFilterHidden('department_id')
             ->assertCanSeeTableRecords([$ownActive])
             ->assertCanNotSeeTableRecords([
                 $otherActive,
@@ -1666,9 +1676,13 @@ class FilamentDashboardTest extends TestCase
         $this->actingAs($retailUser);
 
         Livewire::test(ListBuybackItems::class)
+            ->assertTableColumnHidden('department_name')
+            ->assertTableFilterHidden('department_id')
             ->assertCanSeeTableRecords([$otherCompleted])
             ->assertCanNotSeeTableRecords([$ownCompleted]);
         Livewire::test(ListBuybackTransactions::class)
+            ->assertTableColumnHidden('department_name')
+            ->assertTableFilterHidden('department_id')
             ->assertCanSeeTableRecords([$otherActive, $departmentAssignedActive])
             ->assertCanNotSeeTableRecords([$ownActive]);
 
@@ -1677,9 +1691,24 @@ class FilamentDashboardTest extends TestCase
         $this->actingAs($admin);
 
         Livewire::test(ListBuybackItems::class)
-            ->assertCanSeeTableRecords([$ownCompleted, $otherCompleted]);
+            ->assertCanSeeTableRecords([$ownCompleted, $otherCompleted])
+            ->assertTableColumnVisible('department_name')
+            ->assertTableFilterVisible('department_id')
+            ->assertTableColumnStateSet('department_name', 'MIS', record: $ownCompleted)
+            ->assertTableColumnStateSet('department_name', 'Retail', record: $otherCompleted)
+            ->filterTable('department_id', $retail->department_id)
+            ->assertCanSeeTableRecords([$otherCompleted])
+            ->assertCanNotSeeTableRecords([$ownCompleted]);
         Livewire::test(ListBuybackTransactions::class)
-            ->assertCanSeeTableRecords([$ownActive, $otherActive]);
+            ->assertCanSeeTableRecords([$ownActive, $otherActive, $departmentAssignedActive])
+            ->assertTableColumnVisible('department_name')
+            ->assertTableFilterVisible('department_id')
+            ->assertTableColumnStateSet('department_name', 'MIS', record: $ownActive)
+            ->assertTableColumnStateSet('department_name', 'Retail', record: $otherActive)
+            ->assertTableColumnStateSet('department_name', 'Retail', record: $departmentAssignedActive)
+            ->filterTable('department_id', $retail->department_id)
+            ->assertCanSeeTableRecords([$otherActive, $departmentAssignedActive])
+            ->assertCanNotSeeTableRecords([$ownActive]);
 
         $namedAdmin = $this->createUser('suspended');
         $legacyAdminRole = Role::query()->firstOrCreate(
@@ -1696,8 +1725,12 @@ class FilamentDashboardTest extends TestCase
 
         $this->actingAs($namedAdmin);
         Livewire::test(ListBuybackItems::class)
+            ->assertTableColumnVisible('department_name')
+            ->assertTableFilterVisible('department_id')
             ->assertCanSeeTableRecords([$ownCompleted, $otherCompleted]);
         Livewire::test(ListBuybackTransactions::class)
+            ->assertTableColumnVisible('department_name')
+            ->assertTableFilterVisible('department_id')
             ->assertCanSeeTableRecords([$ownActive, $otherActive]);
     }
 

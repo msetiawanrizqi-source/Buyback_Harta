@@ -10,6 +10,7 @@ use App\Filament\Resources\BuybackTransactionResource\Pages;
 use App\Filament\Resources\Concerns\AuthorizesFilamentResource;
 use App\Filament\Resources\Concerns\ScopesBuybackTransactionsByDepartment;
 use App\Models\BuybackTransaction;
+use App\Models\Department;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -155,7 +156,7 @@ class BuybackTransactionResource extends Resource
         return $table
             ->modifyQueryUsing(
                 fn (Builder $query): Builder => $query
-                    ->with(['channel', 'creator.department'])
+                    ->with(['channel', 'department', 'creator.department'])
                     ->withCount([
                         'items',
                         'items as rejected_items_count' => fn (Builder $itemsQuery): Builder => $itemsQuery
@@ -178,6 +179,12 @@ class BuybackTransactionResource extends Resource
                 TextColumn::make('channel.channel_name')
                     ->label('Channel')
                     ->sortable(),
+                TextColumn::make('department_name')
+                    ->label('Departemen')
+                    ->state(fn (BuybackTransaction $record): ?string => $record->department?->department_name
+                        ?? $record->creator?->department?->department_name)
+                    ->placeholder('—')
+                    ->visible(fn (): bool => static::isBuybackTransactionAdministrator()),
                 TextColumn::make('received_date')
                     ->label('Tanggal penerimaan')
                     ->date('d M Y')
@@ -231,6 +238,19 @@ class BuybackTransactionResource extends Resource
                     ->relationship('channel', 'channel_name')
                     ->searchable()
                     ->preload(),
+                SelectFilter::make('department_id')
+                    ->label('Departemen')
+                    ->options(fn (): array => Department::query()
+                        ->orderBy('department_name')
+                        ->pluck('department_name', 'department_id')
+                        ->all())
+                    ->searchable()
+                    ->preload()
+                    ->visible(fn (): bool => static::isBuybackTransactionAdministrator())
+                    ->query(fn (Builder $query, array $data): Builder => static::filterBuybackTransactionsByDepartment(
+                        $query,
+                        $data['value'] ?? null,
+                    )),
                 Filter::make('received_date')
                     ->label('Tanggal penerimaan')
                     ->form([
