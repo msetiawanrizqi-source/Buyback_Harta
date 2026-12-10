@@ -13,9 +13,10 @@ use App\Filament\Pages\VerifyBuyback;
 use App\Filament\Resources\BuybackItemResource;
 use App\Filament\Resources\BuybackItemResource\Pages\ListBuybackItems;
 use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
-use App\Filament\Resources\ChannelResource\Pages\CreateChannel;
-use App\Filament\Resources\ChannelResource\Pages\EditChannel;
 use App\Filament\Resources\GoldTypeResource\Pages\CreateGoldType;
+use App\Filament\Resources\PartnerResource\Pages\CreatePartner;
+use App\Filament\Resources\PartnerResource\Pages\EditPartner;
+use App\Filament\Resources\PartnerResource\Pages\ListPartners;
 use App\Filament\Resources\RoleResource;
 use App\Filament\Resources\RoleResource\Pages\CreateRole as CreateAccessRole;
 use App\Filament\Resources\RoleResource\Pages\ListRoles;
@@ -29,6 +30,7 @@ use App\Models\AccessRole;
 use App\Models\BuybackItem;
 use App\Models\BuybackTransaction;
 use App\Models\Channel;
+use App\Models\ChannelDepartment;
 use App\Models\Department;
 use App\Models\InspectionRecommendation;
 use App\Models\Printer;
@@ -39,6 +41,7 @@ use Database\Seeders\GoldTypeSeeder;
 use Database\Seeders\InspectionChecklistSeeder;
 use Database\Seeders\PermissionRoleSeeder;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Filament\Pages\Auth\Login;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
@@ -3274,47 +3277,81 @@ class FilamentDashboardTest extends TestCase
         ]);
     }
 
-    public function test_channel_resource_saves_department_assignments_and_statuses(): void
+    public function test_partner_resource_manages_mappings_statuses_and_prevents_duplicate_pairs(): void
     {
         $this->signIn();
-        $operations = Department::query()->where('department_name', 'Operations')->firstOrFail();
+        $operations = Department::query()->create([
+            'department_name' => 'Partner Operations',
+            'status' => 'active',
+        ]);
         $retail = Department::query()->create([
             'department_name' => 'Channel Retail',
             'status' => 'active',
         ]);
+        $channel = Channel::query()->create([
+            'channel_name' => 'Managed Partner',
+            'status' => 'active',
+        ]);
+        $secondChannel = Channel::query()->create([
+            'channel_name' => 'Second Managed Partner',
+            'status' => 'active',
+        ]);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        Livewire::test(CreateChannel::class)
+        $this->get('/admin/partners')
+            ->assertOk()
+            ->assertSee('Partner');
+
+        Livewire::test(CreatePartner::class)
             ->fillForm([
-                'channel_name' => 'Managed Channel',
-                'status' => 'active',
-                'department_assignments' => [
-                    ['department_id' => $operations->department_id, 'status' => 'active'],
-                    ['department_id' => $retail->department_id, 'status' => 'inactive'],
-                ],
+                'department_id' => $operations->department_id,
+                'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
             ])
             ->call('create')
             ->assertHasNoFormErrors();
 
-        $channel = Channel::query()->where('channel_name', 'Managed Channel')->firstOrFail();
+        $operationsMapping = ChannelDepartment::query()
+            ->where('department_id', $operations->department_id)
+            ->where('channel_id', $channel->channel_id)
+            ->firstOrFail();
+        $secondOperationsMapping = ChannelDepartment::query()
+            ->where('department_id', $operations->department_id)
+            ->where('channel_id', $secondChannel->channel_id)
+            ->firstOrFail();
+        $this->assertDatabaseHas('channel_department', [
+            'channel_id' => $secondChannel->channel_id,
+            'department_id' => $operations->department_id,
+            'status' => 'active',
+        ]);
+        Livewire::test(ListPartners::class)
+            ->assertCanSeeTableRecords([$operationsMapping]);
         $this->assertDatabaseHas('channel_department', [
             'channel_id' => $channel->channel_id,
             'department_id' => $operations->department_id,
             'status' => 'active',
         ]);
-        $this->assertDatabaseHas('channel_department', [
-            'channel_id' => $channel->channel_id,
-            'department_id' => $retail->department_id,
-            'status' => 'inactive',
-        ]);
 
-        Livewire::test(EditChannel::class, ['record' => $channel->getKey()])
+        Livewire::test(CreatePartner::class)
             ->fillForm([
-                'channel_name' => 'Managed Channel',
-                'status' => 'active',
-                'department_assignments' => [
-                    ['department_id' => $operations->department_id, 'status' => 'inactive'],
-                ],
+                'department_id' => $operations->department_id,
+                'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        Livewire::test(CreatePartner::class)
+            ->fillForm([
+                'department_id' => $retail->department_id,
+                'channel_ids' => [$channel->channel_id],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $operationsMapping->update(['status' => 'inactive']);
+        Livewire::test(EditPartner::class, ['record' => $secondOperationsMapping->getKey()])
+            ->fillForm([
+                'department_id' => $operations->department_id,
+                'channel_ids' => [$channel->channel_id],
             ])
             ->call('save')
             ->assertHasNoFormErrors();
@@ -3324,10 +3361,139 @@ class FilamentDashboardTest extends TestCase
             'department_id' => $operations->department_id,
             'status' => 'inactive',
         ]);
-        $this->assertDatabaseMissing('channel_department', [
+        $this->assertDatabaseHas('channel_department', [
             'channel_id' => $channel->channel_id,
             'department_id' => $retail->department_id,
+            'status' => 'active',
         ]);
+        $this->assertDatabaseMissing('channel_department', [
+            'channel_id' => $secondChannel->channel_id,
+            'department_id' => $operations->department_id,
+        ]);
+
+        Livewire::test(CreatePartner::class)
+            ->fillForm([
+                'department_id' => $operations->department_id,
+                'channel_ids' => [],
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['channel_ids' => 'required']);
+    }
+
+    public function test_partner_department_options_exclude_only_administrator_departments(): void
+    {
+        $this->signIn();
+        $legacyAdministratorRole = Role::query()->firstOrCreate(
+            ['role_name' => 'Administrator'],
+            ['status' => 'active'],
+        );
+        $legacyAdministratorRole->update(['status' => 'active']);
+        $operatorRole = Role::query()->create([
+            'role_name' => 'Partner Test Operator',
+            'status' => 'active',
+        ]);
+        $administratorAccessRole = AccessRole::findOrCreate('Administrator', 'web');
+        $administratorAccessRole->update(['status' => 'active']);
+        $operatorAccessRole = AccessRole::findOrCreate('Partner Test Operator', 'web');
+        $operatorAccessRole->update(['status' => 'active']);
+
+        $legacyAdminDepartment = Department::query()->create([
+            'department_name' => 'Legacy Admin Department',
+            'status' => 'active',
+        ]);
+        $accessAdminDepartment = Department::query()->create([
+            'department_name' => 'Access Admin Department',
+            'status' => 'active',
+        ]);
+        $mixedDepartment = Department::query()->create([
+            'department_name' => 'Mixed Admin Department',
+            'status' => 'active',
+        ]);
+        $operatorDepartment = Department::query()->create([
+            'department_name' => 'Operator Department',
+            'status' => 'active',
+        ]);
+        $emptyDepartment = Department::query()->create([
+            'department_name' => 'Empty Department',
+            'status' => 'active',
+        ]);
+
+        $createUserInDepartment = function (Department $department, Role $role, string $email): User {
+            return User::query()->create([
+                'department_id' => $department->department_id,
+                'role_id' => $role->role_id,
+                'full_name' => $email,
+                'email' => $email,
+                'password_hash' => 'test-password',
+                'status' => 'active',
+            ]);
+        };
+
+        $createUserInDepartment($legacyAdminDepartment, $legacyAdministratorRole, 'legacy-admin@example.test');
+        $accessAdministrator = $createUserInDepartment($accessAdminDepartment, $operatorRole, 'access-admin@example.test');
+        $accessAdministrator->syncRoles($administratorAccessRole);
+        $createUserInDepartment($mixedDepartment, $legacyAdministratorRole, 'mixed-admin@example.test');
+        $mixedOperator = $createUserInDepartment($mixedDepartment, $operatorRole, 'mixed-operator@example.test');
+        $mixedOperator->syncRoles($operatorAccessRole);
+        $operator = $createUserInDepartment($operatorDepartment, $operatorRole, 'operator@example.test');
+        $operator->syncRoles($operatorAccessRole);
+
+        $channel = Channel::query()->create([
+            'channel_name' => 'Department Filter Partner',
+            'status' => 'active',
+        ]);
+        $mapping = ChannelDepartment::query()->create([
+            'channel_id' => $channel->channel_id,
+            'department_id' => $operatorDepartment->department_id,
+            'status' => 'active',
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $assertDepartmentOptions = function (Select $field) use (
+            $legacyAdminDepartment,
+            $accessAdminDepartment,
+            $mixedDepartment,
+            $operatorDepartment,
+            $emptyDepartment,
+        ): bool {
+            $options = $field->getOptions();
+            $mixedSearchResults = $field->getSearchResults($mixedDepartment->department_name);
+            $adminSearchResults = $field->getSearchResults($legacyAdminDepartment->department_name);
+
+            return ! array_key_exists($legacyAdminDepartment->department_id, $options)
+                && ! array_key_exists($accessAdminDepartment->department_id, $options)
+                && array_key_exists($mixedDepartment->department_id, $options)
+                && array_key_exists($operatorDepartment->department_id, $options)
+                && array_key_exists($emptyDepartment->department_id, $options)
+                && in_array($mixedDepartment->department_name, array_values($mixedSearchResults), true)
+                && $adminSearchResults === [];
+        };
+
+        Livewire::test(CreatePartner::class)
+            ->assertFormFieldExists('department_id', $assertDepartmentOptions)
+            ->fillForm([
+                'department_id' => $legacyAdminDepartment->department_id,
+                'channel_ids' => [$channel->channel_id],
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['department_id']);
+
+        Livewire::test(EditPartner::class, ['record' => $mapping->getKey()])
+            ->assertFormFieldExists('department_id', $assertDepartmentOptions)
+            ->fillForm([
+                'department_id' => $accessAdminDepartment->department_id,
+                'channel_ids' => [$channel->channel_id],
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['department_id']);
+
+        Livewire::test(CreatePartner::class)
+            ->fillForm([
+                'department_id' => $mixedDepartment->department_id,
+                'channel_ids' => [$channel->channel_id],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
     }
 
     public function test_reception_form_does_not_offer_channels_without_department_mapping(): void
