@@ -13,6 +13,8 @@ use App\Filament\Pages\VerifyBuyback;
 use App\Filament\Resources\BuybackItemResource;
 use App\Filament\Resources\BuybackItemResource\Pages\ListBuybackItems;
 use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
+use App\Filament\Resources\ChannelResource\Pages\CreateChannel;
+use App\Filament\Resources\ChannelResource\Pages\EditChannel;
 use App\Filament\Resources\GoldTypeResource\Pages\CreateGoldType;
 use App\Filament\Resources\RoleResource;
 use App\Filament\Resources\RoleResource\Pages\CreateRole as CreateAccessRole;
@@ -26,6 +28,7 @@ use App\Models\AccessPermission;
 use App\Models\AccessRole;
 use App\Models\BuybackItem;
 use App\Models\BuybackTransaction;
+use App\Models\Channel;
 use App\Models\Department;
 use App\Models\InspectionRecommendation;
 use App\Models\Printer;
@@ -1631,16 +1634,39 @@ class FilamentDashboardTest extends TestCase
         $otherCompleted = $this->createDashboardTransaction($retailUser, $channelId, 'BB-RETAIL-DONE', 'completed');
         $ownActive = $this->createDashboardTransaction($operator, $channelId, 'BB-MIS-ACTIVE', 'received');
         $otherActive = $this->createDashboardTransaction($retailUser, $channelId, 'BB-RETAIL-ACTIVE', 'received');
+        $departmentAssignedActive = $this->createDashboardTransaction(
+            $operator,
+            $channelId,
+            'BB-RETAIL-ASSIGNED',
+            'received',
+        );
+        $departmentAssignedActive->update(['department_id' => $retail->department_id]);
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($operator);
 
         Livewire::test(ListBuybackItems::class)
             ->assertCanSeeTableRecords([$ownCompleted])
-            ->assertCanNotSeeTableRecords([$otherCompleted, $ownActive, $otherActive]);
+            ->assertCanNotSeeTableRecords([$otherCompleted, $ownActive, $otherActive, $departmentAssignedActive]);
         Livewire::test(ListBuybackTransactions::class)
             ->assertCanSeeTableRecords([$ownActive])
-            ->assertCanNotSeeTableRecords([$otherActive, $ownCompleted, $otherCompleted]);
+            ->assertCanNotSeeTableRecords([
+                $otherActive,
+                $ownCompleted,
+                $otherCompleted,
+                $departmentAssignedActive,
+            ]);
+
+        $retailUser->update(['role_id' => $legacyOperatorRole->role_id]);
+        $retailUser->syncRoles($operatorRole);
+        $this->actingAs($retailUser);
+
+        Livewire::test(ListBuybackItems::class)
+            ->assertCanSeeTableRecords([$otherCompleted])
+            ->assertCanNotSeeTableRecords([$ownCompleted]);
+        Livewire::test(ListBuybackTransactions::class)
+            ->assertCanSeeTableRecords([$otherActive, $departmentAssignedActive])
+            ->assertCanNotSeeTableRecords([$ownActive]);
 
         $admin = $this->createUser('pending');
         $admin->update(['status' => 'active']);
@@ -3248,20 +3274,244 @@ class FilamentDashboardTest extends TestCase
         ]);
     }
 
-    public function test_reception_form_shows_all_seeded_channels(): void
+    public function test_channel_resource_saves_department_assignments_and_statuses(): void
     {
         $this->signIn();
+        $operations = Department::query()->where('department_name', 'Operations')->firstOrFail();
+        $retail = Department::query()->create([
+            'department_name' => 'Channel Retail',
+            'status' => 'active',
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(CreateChannel::class)
+            ->fillForm([
+                'channel_name' => 'Managed Channel',
+                'status' => 'active',
+                'department_assignments' => [
+                    ['department_id' => $operations->department_id, 'status' => 'active'],
+                    ['department_id' => $retail->department_id, 'status' => 'inactive'],
+                ],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $channel = Channel::query()->where('channel_name', 'Managed Channel')->firstOrFail();
+        $this->assertDatabaseHas('channel_department', [
+            'channel_id' => $channel->channel_id,
+            'department_id' => $operations->department_id,
+            'status' => 'active',
+        ]);
+        $this->assertDatabaseHas('channel_department', [
+            'channel_id' => $channel->channel_id,
+            'department_id' => $retail->department_id,
+            'status' => 'inactive',
+        ]);
+
+        Livewire::test(EditChannel::class, ['record' => $channel->getKey()])
+            ->fillForm([
+                'channel_name' => 'Managed Channel',
+                'status' => 'active',
+                'department_assignments' => [
+                    ['department_id' => $operations->department_id, 'status' => 'inactive'],
+                ],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertDatabaseHas('channel_department', [
+            'channel_id' => $channel->channel_id,
+            'department_id' => $operations->department_id,
+            'status' => 'inactive',
+        ]);
+        $this->assertDatabaseMissing('channel_department', [
+            'channel_id' => $channel->channel_id,
+            'department_id' => $retail->department_id,
+        ]);
+    }
+
+    public function test_reception_form_does_not_offer_channels_without_department_mapping(): void
+    {
+        $user = $this->signIn();
 
         Artisan::call('db:seed', [
             '--class' => ChannelSeeder::class,
             '--no-interaction' => true,
         ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        $this->get('/admin/informasi-penerimaan')
-            ->assertOk()
-            ->assertSee('BSI')
-            ->assertSee('E-commerce')
-            ->assertSee('Mandiri');
+        Livewire::test(ReceiveBuybackTransaction::class)
+            ->fillForm(['department_id' => $user->department_id])
+            ->assertSet('data.channel_id', null)
+            ->assertSee('Belum ada channel aktif yang ditugaskan ke departemen ini.')
+            ->assertDontSee('BSI')
+            ->assertDontSee('E-commerce')
+            ->assertDontSee('Mandiri');
+    }
+
+    public function test_admin_selects_department_and_only_active_mapped_channels_are_available(): void
+    {
+        $this->signIn();
+        $operations = Department::query()->where('department_name', 'Operations')->firstOrFail();
+        $retail = Department::query()->create([
+            'department_name' => 'Reception Retail',
+            'status' => 'active',
+        ]);
+        $now = now();
+        $channelIds = [];
+
+        foreach ([
+            'Operations BSI' => 'active',
+            'Operations Partner' => 'active',
+            'Operations Inactive Mapping' => 'active',
+            'Operations Inactive Channel' => 'inactive',
+            'Retail Mandiri' => 'active',
+        ] as $channelName => $status) {
+            $channelIds[$channelName] = DB::table('channels')->insertGetId([
+                'channel_name' => $channelName,
+                'status' => $status,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], 'channel_id');
+        }
+
+        $this->assignChannelToDepartment($channelIds['Operations BSI'], $operations->department_id);
+        $this->assignChannelToDepartment($channelIds['Operations Partner'], $operations->department_id);
+        $this->assignChannelToDepartment(
+            $channelIds['Operations Inactive Mapping'],
+            $operations->department_id,
+            'inactive',
+        );
+        $this->assignChannelToDepartment($channelIds['Operations Inactive Channel'], $operations->department_id);
+        $this->assignChannelToDepartment($channelIds['Retail Mandiri'], $retail->department_id);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ReceiveBuybackTransaction::class)
+            ->assertSet('data.department_id', null)
+            ->assertSet('data.channel_id', null)
+            ->fillForm(['department_id' => $operations->department_id])
+            ->assertSet('data.channel_id', null)
+            ->assertSee('Pilih channel yang ditugaskan untuk departemen ini.')
+            ->fillForm(['channel_id' => $channelIds['Operations BSI']])
+            ->fillForm(['department_id' => $retail->department_id])
+            ->assertSet('data.channel_id', $channelIds['Retail Mandiri']);
+    }
+
+    public function test_regular_reception_user_uses_and_records_their_own_department(): void
+    {
+        $user = $this->signIn();
+        $legacyRole = Role::query()->create([
+            'role_name' => 'Buyback Receiver Test',
+            'status' => 'active',
+        ]);
+        $accessRole = AccessRole::findOrCreate('Buyback Receiver Test', 'web');
+        $accessRole->syncPermissions(['buyback.receive']);
+        $user->update(['role_id' => $legacyRole->role_id]);
+        $user->syncRoles($accessRole);
+
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Own Department Channel',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, (int) $user->department_id);
+        $goldTypeIds = $this->createSupportedReceptionGoldTypes();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $response = Livewire::test(ReceiveBuybackTransaction::class)
+            ->assertSet('data.department_id', $user->department_id)
+            ->assertSet('data.channel_id', $channelId)
+            ->fillForm([
+                'received_date' => '2026-10-19',
+                'letter_number' => 'OWN-DEPARTMENT-001',
+                'item_type_targets' => [[
+                    'quantity' => 1,
+                    'gold_type_id' => $goldTypeIds['minted'],
+                ]],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $response->assertRedirect();
+        $this->assertDatabaseHas('buyback_transactions', [
+            'letter_number' => 'OWN-DEPARTMENT-001',
+            'channel_id' => $channelId,
+            'department_id' => $user->department_id,
+            'created_by' => $user->user_id,
+        ]);
+    }
+
+    public function test_reception_form_rejects_inactive_department_assignments(): void
+    {
+        $this->signIn();
+        $inactiveDepartment = Department::query()->create([
+            'department_name' => 'Inactive Reception Department',
+            'status' => 'inactive',
+        ]);
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Inactive Department Channel',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, (int) $inactiveDepartment->department_id);
+        $goldTypeIds = $this->createSupportedReceptionGoldTypes();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ReceiveBuybackTransaction::class)
+            ->fillForm([
+                'department_id' => $inactiveDepartment->department_id,
+                'channel_id' => $channelId,
+                'received_date' => '2026-10-19',
+                'letter_number' => 'INACTIVE-DEPARTMENT',
+                'item_type_targets' => [[
+                    'quantity' => 1,
+                    'gold_type_id' => $goldTypeIds['minted'],
+                ]],
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['department_id']);
+
+        $this->assertDatabaseCount('buyback_transactions', 0);
+    }
+
+    public function test_reception_save_revalidates_channel_department_assignment(): void
+    {
+        $user = $this->signIn();
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Revalidated Channel',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, (int) $user->department_id);
+        $goldTypeIds = $this->createSupportedReceptionGoldTypes();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $form = Livewire::test(ReceiveBuybackTransaction::class)
+            ->fillForm([
+                'department_id' => $user->department_id,
+                'channel_id' => $channelId,
+                'received_date' => '2026-10-19',
+                'letter_number' => 'STALE-CHANNEL-MAPPING',
+                'item_type_targets' => [[
+                    'quantity' => 1,
+                    'gold_type_id' => $goldTypeIds['minted'],
+                ]],
+            ]);
+
+        DB::table('channel_department')
+            ->where('channel_id', $channelId)
+            ->update(['status' => 'inactive']);
+
+        $form->call('save')
+            ->assertHasFormErrors(['channel_id']);
+
+        $this->assertDatabaseCount('buyback_transactions', 0);
     }
 
     public function test_reception_form_saves_transaction_and_continues_to_verification(): void
@@ -3275,6 +3525,7 @@ class FilamentDashboardTest extends TestCase
             'created_at' => $now,
             'updated_at' => $now,
         ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, (int) $user->department_id);
         $goldTypeId = DB::table('gold_types')->insertGetId([
             'type_name' => 'Minted',
             'status' => 'active',
@@ -3286,6 +3537,7 @@ class FilamentDashboardTest extends TestCase
 
         $response = Livewire::test(ReceiveBuybackTransaction::class)
             ->fillForm([
+                'department_id' => $user->department_id,
                 'channel_id' => $channelId,
                 'received_date' => '2026-10-19',
                 'letter_number' => 'BSI/BB/1026/014',
@@ -3320,6 +3572,7 @@ class FilamentDashboardTest extends TestCase
         $this->assertDatabaseHas('buyback_transactions', [
             'transaction_number' => 'BB-20261019-00001',
             'channel_id' => $channelId,
+            'department_id' => $user->department_id,
             'gold_type_id' => null,
             'created_by' => $user->user_id,
             'received_date' => '2026-10-19',
@@ -3331,7 +3584,7 @@ class FilamentDashboardTest extends TestCase
 
     public function test_goldbar_only_reception_opens_inspection_page_directly(): void
     {
-        $this->signIn();
+        $user = $this->signIn();
         $now = now();
         $channelId = DB::table('channels')->insertGetId([
             'channel_name' => 'BSI',
@@ -3339,12 +3592,14 @@ class FilamentDashboardTest extends TestCase
             'created_at' => $now,
             'updated_at' => $now,
         ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, (int) $user->department_id);
         $goldTypeIds = $this->createSupportedReceptionGoldTypes();
         app(InspectionChecklistSeeder::class)->run();
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         $response = Livewire::test(ReceiveBuybackTransaction::class)
             ->fillForm([
+                'department_id' => $user->department_id,
                 'channel_id' => $channelId,
                 'received_date' => '2026-10-28',
                 'letter_number' => 'BSI/BB/GOLDBAR-ONLY',
@@ -6473,13 +6728,14 @@ class FilamentDashboardTest extends TestCase
 
     public function test_reception_form_requires_channel_and_letter_number_before_saving(): void
     {
-        $this->signIn();
+        $user = $this->signIn();
         $goldTypeIds = $this->createSupportedReceptionGoldTypes();
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(ReceiveBuybackTransaction::class)
             ->fillForm([
+                'department_id' => $user->department_id,
                 'channel_id' => null,
                 'letter_number' => null,
                 'item_type_targets' => [[
@@ -6500,7 +6756,7 @@ class FilamentDashboardTest extends TestCase
 
     public function test_reception_form_rejects_duplicate_letter_numbers_after_trimming_and_case_folding(): void
     {
-        $this->signIn();
+        $user = $this->signIn();
         $goldTypeIds = $this->createSupportedReceptionGoldTypes();
         $now = now();
         $channelId = DB::table('channels')->insertGetId([
@@ -6509,10 +6765,12 @@ class FilamentDashboardTest extends TestCase
             'created_at' => $now,
             'updated_at' => $now,
         ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, (int) $user->department_id);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(ReceiveBuybackTransaction::class)
             ->fillForm([
+                'department_id' => $user->department_id,
                 'channel_id' => $channelId,
                 'received_date' => '2026-10-19',
                 'letter_number' => 'BSI/BB/DUPLICATE-001',
@@ -6526,6 +6784,7 @@ class FilamentDashboardTest extends TestCase
 
         Livewire::test(ReceiveBuybackTransaction::class)
             ->fillForm([
+                'department_id' => $user->department_id,
                 'channel_id' => $channelId,
                 'received_date' => '2026-10-19',
                 'letter_number' => '  bsi/bb/duplicate-001  ',
@@ -6542,7 +6801,7 @@ class FilamentDashboardTest extends TestCase
 
     public function test_reception_form_rejects_a_zero_item_count(): void
     {
-        $this->signIn();
+        $user = $this->signIn();
 
         $now = now();
         $channelId = DB::table('channels')->insertGetId([
@@ -6551,6 +6810,7 @@ class FilamentDashboardTest extends TestCase
             'created_at' => $now,
             'updated_at' => $now,
         ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, (int) $user->department_id);
         $goldTypeId = DB::table('gold_types')->insertGetId([
             'type_name' => 'Minted',
             'status' => 'active',
@@ -6562,6 +6822,7 @@ class FilamentDashboardTest extends TestCase
 
         Livewire::test(ReceiveBuybackTransaction::class)
             ->fillForm([
+                'department_id' => $user->department_id,
                 'channel_id' => $channelId,
                 'received_date' => '2026-10-19',
                 'letter_number' => 'BSI/BB/INVALID-COUNT',
@@ -6578,7 +6839,7 @@ class FilamentDashboardTest extends TestCase
 
     public function test_reception_form_saves_item_counts_by_gold_type(): void
     {
-        $this->signIn();
+        $user = $this->signIn();
         $goldTypeIds = $this->createSupportedReceptionGoldTypes();
         $now = now();
         $channelId = DB::table('channels')->insertGetId([
@@ -6587,11 +6848,13 @@ class FilamentDashboardTest extends TestCase
             'created_at' => $now,
             'updated_at' => $now,
         ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, (int) $user->department_id);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(ReceiveBuybackTransaction::class)
             ->assertSee('Tambah tipe barang')
             ->fillForm([
+                'department_id' => $user->department_id,
                 'channel_id' => $channelId,
                 'received_date' => '2026-10-19',
                 'letter_number' => 'BSI/BB/MULTI-TYPE',
@@ -6611,6 +6874,7 @@ class FilamentDashboardTest extends TestCase
             'transaction_id' => $transactionId,
             'expected_item_count' => 6,
             'gold_type_id' => null,
+            'department_id' => $user->department_id,
         ]);
         $this->assertDatabaseHas('buyback_transaction_type_targets', [
             'transaction_id' => $transactionId,
@@ -6703,6 +6967,17 @@ class FilamentDashboardTest extends TestCase
         $this->actingAs($user);
 
         return $user;
+    }
+
+    private function assignChannelToDepartment(int $channelId, int $departmentId, string $status = 'active'): void
+    {
+        DB::table('channel_department')->insert([
+            'channel_id' => $channelId,
+            'department_id' => $departmentId,
+            'status' => $status,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     private function checklistId(int $goldTypeId, string $checklistName): int

@@ -38,6 +38,7 @@ class BuybackTransaction extends Model
     protected $fillable = [
         'transaction_number',
         'channel_id',
+        'department_id',
         'gold_type_id',
         'created_by',
         'received_date',
@@ -69,6 +70,11 @@ class BuybackTransaction extends Model
     public function channel(): BelongsTo
     {
         return $this->belongsTo(Channel::class, 'channel_id', 'channel_id');
+    }
+
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class, 'department_id', 'department_id');
     }
 
     public function goldType(): BelongsTo

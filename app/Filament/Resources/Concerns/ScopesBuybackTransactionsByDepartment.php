@@ -37,9 +37,15 @@ trait ScopesBuybackTransactionsByDepartment
             return $query->whereKey([]);
         }
 
-        return $query->whereHas(
-            'creator',
-            fn (Builder $query): Builder => $query->where('department_id', $user->department_id),
-        );
+        return $query->where(function (Builder $query) use ($user): void {
+            $query->where('department_id', $user->department_id)
+                ->orWhere(function (Builder $query) use ($user): void {
+                    $query->whereNull('department_id')
+                        ->whereHas(
+                            'creator',
+                            fn (Builder $query): Builder => $query->where('department_id', $user->department_id),
+                        );
+                });
+        });
     }
 }

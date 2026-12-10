@@ -4,7 +4,9 @@ namespace App\Filament\Pages;
 
 use App\Models\BuybackTransaction;
 use App\Models\Channel;
+use App\Models\Department;
 use App\Models\GoldType;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Actions\Action as FormAction;
 use Filament\Forms\Components\DatePicker;
@@ -15,11 +17,15 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
+use Filament\Forms\Get;
+use Filament\Forms\Set;
 use Filament\Pages\Page;
 use Filament\Support\Enums\Alignment;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Unique;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportRedirects\Redirector;
 
@@ -41,11 +47,12 @@ class ReceiveBuybackTransaction extends Page implements HasForms
     {
         abort_unless(auth()->user()?->can('buyback.receive'), 403);
 
+        $departmentId = $this->initialDepartmentId();
+        $channelOptions = $this->activeChannelOptionsForDepartment($departmentId);
+
         $this->form->fill([
-            'channel_id' => Channel::query()
-                ->where('status', 'active')
-                ->orderBy('channel_name')
-                ->value('channel_id'),
+            'department_id' => $departmentId,
+            'channel_id' => count($channelOptions) === 1 ? array_key_first($channelOptions) : null,
             'received_date' => now()->toDateString(),
             'item_type_targets' => [[
                 'quantity' => null,
@@ -61,21 +68,28 @@ class ReceiveBuybackTransaction extends Page implements HasForms
                 Section::make('Form penerimaan')
                     ->columns(2)
                     ->schema([
-                        Select::make('channel_id')
-                            ->label('Channel penerimaan')
-                            ->options(fn (): array => Channel::query()
-                                ->where('status', 'active')
-                                ->orderBy('channel_name')
-                                ->get(['channel_id', 'channel_name'])
-                                ->mapWithKeys(fn (Channel $channel): array => [
-                                    $channel->channel_id => mb_strtolower($channel->channel_name) === 'e-commerce'
-                                        ? 'E-commerce'
-                                        : $channel->channel_name,
-                                ])
-                                ->all())
+                        Select::make('department_id')
+                            ->label('Departemen')
+                            ->options(fn (): array => $this->availableDepartments())
                             ->searchable()
                             ->native(false)
-                            ->helperText('Pilih channel penerimaan: BSI, E-commerce, atau Mandiri.')
+                            ->disabled(fn (): bool => ! $this->isDepartmentAdministrator())
+                            ->dehydrated()
+                            ->required()
+                            ->live()
+                            ->afterStateUpdated(function (Set $set, mixed $state): void {
+                                $set('channel_id', $this->singleChannelIdForDepartment($state));
+                            }),
+                        Select::make('channel_id')
+                            ->label('Channel penerimaan')
+                            ->options(fn (Get $get): array => $this->activeChannelOptionsForDepartment(
+                                $this->effectiveDepartmentId($get('department_id')),
+                            ))
+                            ->searchable()
+                            ->native(false)
+                            ->helperText(fn (Get $get): ?string => $this->channelConfigurationMessage(
+                                $this->effectiveDepartmentId($get('department_id')),
+                            ))
                             ->required(),
                         DatePicker::make('received_date')
                             ->label('Tanggal penerimaan')
@@ -85,7 +99,7 @@ class ReceiveBuybackTransaction extends Page implements HasForms
                             ->label('Nomor surat')
                             ->maxLength(100)
                             ->required()
-                            ->unique(ignoreRecord: true, modifyRuleUsing: fn (\Illuminate\Validation\Rules\Unique $rule) => $rule->whereNull('deleted_at'))
+                            ->unique(ignoreRecord: true, modifyRuleUsing: fn (Unique $rule) => $rule->whereNull('deleted_at'))
                             ->validationMessages([
                                 'unique' => 'Nomor surat sudah digunakan untuk transaksi lain. Gunakan nomor yang berbeda.',
                             ]),
@@ -156,6 +170,124 @@ class ReceiveBuybackTransaction extends Page implements HasForms
         return $options;
     }
 
+    /**
+     * @return array<int, string>
+     */
+    private function availableDepartments(): array
+    {
+        $departments = Department::query()
+            ->where('status', 'active')
+            ->when(
+                ! $this->isDepartmentAdministrator(),
+                fn (Builder $query): Builder => $query->whereKey(auth()->user()?->department_id),
+            )
+            ->orderBy('department_name')
+            ->get(['department_id', 'department_name']);
+
+        return $departments
+            ->mapWithKeys(fn (Department $department): array => [
+                $department->department_id => $department->department_name,
+            ])
+            ->all();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function activeChannelOptionsForDepartment(?int $departmentId): array
+    {
+        if ($departmentId === null) {
+            return [];
+        }
+
+        return Channel::query()
+            ->where('status', 'active')
+            ->whereHas('departments', fn (Builder $query): Builder => $query
+                ->where('departments.department_id', $departmentId)
+                ->where('departments.status', 'active')
+                ->where('channel_department.status', 'active'))
+            ->orderBy('channel_name')
+            ->get(['channel_id', 'channel_name'])
+            ->mapWithKeys(fn (Channel $channel): array => [
+                $channel->channel_id => mb_strtolower($channel->channel_name) === 'e-commerce'
+                    ? 'E-commerce'
+                    : $channel->channel_name,
+            ])
+            ->all();
+    }
+
+    private function initialDepartmentId(): ?int
+    {
+        if ($this->isDepartmentAdministrator()) {
+            return null;
+        }
+
+        $departmentId = auth()->user()?->department_id;
+
+        return $departmentId === null ? null : (int) $departmentId;
+    }
+
+    private function effectiveDepartmentId(mixed $selectedDepartmentId): ?int
+    {
+        if (! $this->isDepartmentAdministrator()) {
+            return $this->initialDepartmentId();
+        }
+
+        return is_numeric($selectedDepartmentId) && (int) $selectedDepartmentId > 0
+            ? (int) $selectedDepartmentId
+            : null;
+    }
+
+    private function singleChannelIdForDepartment(mixed $departmentId): int|string|null
+    {
+        $options = $this->activeChannelOptionsForDepartment(
+            $this->effectiveDepartmentId($departmentId),
+        );
+
+        return count($options) === 1 ? array_key_first($options) : null;
+    }
+
+    private function channelConfigurationMessage(?int $departmentId): ?string
+    {
+        if ($departmentId === null) {
+            return $this->isDepartmentAdministrator()
+                ? 'Pilih departemen terlebih dahulu untuk melihat channel yang tersedia.'
+                : 'Departemen akun belum tersedia atau tidak aktif.';
+        }
+
+        $channelCount = count($this->activeChannelOptionsForDepartment($departmentId));
+
+        if ($channelCount === 0) {
+            return 'Belum ada channel aktif yang ditugaskan ke departemen ini.';
+        }
+
+        return $channelCount === 1
+            ? 'Satu channel aktif tersedia dan dipilih otomatis.'
+            : 'Pilih channel yang ditugaskan untuk departemen ini.';
+    }
+
+    private function isDepartmentAdministrator(): bool
+    {
+        $user = auth()->user();
+
+        if (! $user instanceof User) {
+            return false;
+        }
+
+        $roleTable = config('permission.table_names.roles');
+        $hasActiveAdministratorRole = $user->roles()
+            ->where("{$roleTable}.status", 'active')
+            ->whereIn("{$roleTable}.name", ['Admin', 'Administrator'])
+            ->exists();
+        $legacyRole = $user->role;
+
+        return $hasActiveAdministratorRole
+            || (
+                $legacyRole?->status === 'active'
+                && in_array($legacyRole->role_name, ['Admin', 'Administrator'], true)
+            );
+    }
+
     protected function getHeaderActions(): array
     {
         return [
@@ -172,6 +304,22 @@ class ReceiveBuybackTransaction extends Page implements HasForms
         abort_unless(auth()->user()?->can('buyback.receive'), 403);
 
         $data = $this->form->getState();
+        $user = auth()->user();
+
+        if (! $user instanceof User) {
+            abort(403);
+        }
+
+        $departmentId = $this->isDepartmentAdministrator()
+            ? $this->effectiveDepartmentId($data['department_id'] ?? null)
+            : (int) $user->department_id;
+
+        if ($departmentId === null) {
+            throw ValidationException::withMessages([
+                'data.department_id' => 'Pilih departemen aktif sebelum menyimpan transaksi.',
+            ]);
+        }
+
         $targetsByGoldType = [];
 
         foreach ($data['item_type_targets'] as $target) {
@@ -187,7 +335,38 @@ class ReceiveBuybackTransaction extends Page implements HasForms
             ]);
         }
 
-        $transaction = DB::transaction(function () use ($data, $targetsByGoldType, $expectedItemCount): BuybackTransaction {
+        $transaction = DB::transaction(function () use (
+            $data,
+            $departmentId,
+            $targetsByGoldType,
+            $expectedItemCount,
+        ): BuybackTransaction {
+            $activeDepartment = Department::query()
+                ->whereKey($departmentId)
+                ->where('status', 'active')
+                ->exists();
+
+            if (! $activeDepartment) {
+                throw ValidationException::withMessages([
+                    'data.department_id' => 'Departemen tidak aktif atau tidak tersedia.',
+                ]);
+            }
+
+            $channelIsAssigned = Channel::query()
+                ->whereKey((int) $data['channel_id'])
+                ->where('status', 'active')
+                ->whereHas('departments', fn (Builder $query): Builder => $query
+                    ->where('departments.department_id', $departmentId)
+                    ->where('departments.status', 'active')
+                    ->where('channel_department.status', 'active'))
+                ->exists();
+
+            if (! $channelIsAssigned) {
+                throw ValidationException::withMessages([
+                    'data.channel_id' => 'Channel tidak aktif atau tidak ditugaskan ke departemen yang dipilih.',
+                ]);
+            }
+
             $duplicateLetterNumber = BuybackTransaction::query()
                 ->whereRaw('LOWER(TRIM(letter_number)) = ?', [mb_strtolower(trim((string) $data['letter_number']))])
                 ->exists();
@@ -200,6 +379,7 @@ class ReceiveBuybackTransaction extends Page implements HasForms
 
             $transaction = BuybackTransaction::query()->create([
                 'channel_id' => $data['channel_id'],
+                'department_id' => $departmentId,
                 'created_by' => auth()->id(),
                 'received_date' => $data['received_date'],
                 'letter_number' => $data['letter_number'],

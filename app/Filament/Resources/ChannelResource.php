@@ -5,6 +5,8 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\ChannelResource\Pages;
 use App\Filament\Resources\Concerns\AuthorizesFilamentResource;
 use App\Models\Channel;
+use App\Models\Department;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -18,6 +20,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Validation\Rule;
 
 class ChannelResource extends Resource
 {
@@ -60,7 +63,68 @@ class ChannelResource extends Resource
                             ->maxLength(255)
                             ->columnSpanFull(),
                     ]),
+                Section::make('Penugasan departemen')
+                    ->description('Atur departemen yang dapat menggunakan channel ini dan status penugasannya.')
+                    ->schema([
+                        Repeater::make('department_assignments')
+                            ->label('Departemen')
+                            ->schema([
+                                Select::make('department_id')
+                                    ->label('Departemen')
+                                    ->options(fn (): array => Department::query()
+                                        ->orderBy('department_name')
+                                        ->pluck('department_name', 'department_id')
+                                        ->all())
+                                    ->searchable()
+                                    ->native(false)
+                                    ->distinct()
+                                    ->rules([Rule::exists('departments', 'department_id')])
+                                    ->required(),
+                                Select::make('status')
+                                    ->label('Status penugasan')
+                                    ->options([
+                                        'active' => 'Aktif',
+                                        'inactive' => 'Nonaktif',
+                                    ])
+                                    ->rules([Rule::in(['active', 'inactive'])])
+                                    ->default('active')
+                                    ->required(),
+                            ])
+                            ->columns(2)
+                            ->default([])
+                            ->addActionLabel('Tambah departemen')
+                            ->reorderable(false)
+                            ->columnSpanFull(),
+                    ]),
             ]);
+    }
+
+    /**
+     * @param  array<int, array{department_id: int|string, status: string}>  $assignments
+     * @return array<int, array{status: string}>
+     */
+    public static function departmentAssignmentsForSync(array $assignments): array
+    {
+        return collect($assignments)
+            ->mapWithKeys(fn (array $assignment): array => [
+                (int) $assignment['department_id'] => ['status' => $assignment['status']],
+            ])
+            ->all();
+    }
+
+    /**
+     * @return array<int, array{department_id: string, status: string}>
+     */
+    public static function departmentAssignmentsForForm(Channel $channel): array
+    {
+        return $channel->departments()
+            ->orderBy('department_name')
+            ->get()
+            ->map(fn (Department $department): array => [
+                'department_id' => (string) $department->department_id,
+                'status' => $department->pivot->status,
+            ])
+            ->all();
     }
 
     public static function table(Table $table): Table
