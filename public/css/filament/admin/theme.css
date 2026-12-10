@@ -552,8 +552,13 @@ html::-webkit-scrollbar {
 
 .manual-checklist-required-weight {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(8rem, 0.3fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: end;
+    gap: 0.75rem;
+}
+
+.manual-checklist-required-weight-options {
+    display: grid;
     gap: 0.75rem;
 }
 
@@ -561,6 +566,34 @@ html::-webkit-scrollbar {
 [id^="response-option-weight-"] {
     appearance: textfield;
     min-width: 0;
+}
+
+#checklist-weight-percentage {
+    display: block;
+    width: 100%;
+    min-height: 2.75rem;
+    border: 1px solid #d4d4d8;
+    border-radius: 0.5rem;
+    background: #fff;
+    color: #18181b;
+    padding: 0.5rem 0.75rem;
+}
+
+.dark #checklist-weight-percentage {
+    border-color: #52525b;
+    background: #18181b;
+    color: #f4f4f5;
+}
+
+#checklist-weight-percentage:focus {
+    border-color: #c99700;
+    outline: 2px solid rgb(201 151 0 / 35%);
+    outline-offset: 1px;
+}
+
+#checklist-weight-percentage:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
 }
 
 #checklist-weight-percentage::-webkit-inner-spin-button,
@@ -939,6 +972,12 @@ html::-webkit-scrollbar {
     }
 }
 
+@media (min-width: 64rem) {
+    .manual-checklist-required-weight {
+        grid-template-columns: minmax(0, 1fr) minmax(14rem, 0.45fr);
+    }
+}
+
 @media (max-width: 40rem) {
     .manual-checklist-option-header {
         align-items: flex-start;
@@ -976,10 +1015,6 @@ html::-webkit-scrollbar {
     .manual-checklist-option-remove {
         grid-column: 3;
         grid-row: 1;
-    }
-
-    .manual-checklist-required-weight {
-        grid-template-columns: 1fr;
     }
 
     .manual-checklist-row {

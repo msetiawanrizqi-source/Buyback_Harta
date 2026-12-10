@@ -40,6 +40,8 @@ class ManualInspectionChecklistPage extends Page
 
     public bool $isRequired = true;
 
+    public bool $weightPercentageEnabled = false;
+
     public ?string $weightPercentage = null;
 
     /**
@@ -140,6 +142,8 @@ class ManualInspectionChecklistPage extends Page
         $this->description = $checklist->description ?? '';
         $this->isRequired = (bool) $checklist->is_required;
         $this->weightPercentage = $checklist->weight_percentage;
+        $this->weightPercentageEnabled = $this->inputType === 'number'
+            && $checklist->weight_percentage !== null;
         $this->responseOptions = $checklist->response_options ?? [];
         if ($this->inputType === 'select' && $this->responseOptions === []) {
             $this->responseOptions = array_map(
@@ -167,9 +171,20 @@ class ManualInspectionChecklistPage extends Page
             $this->responseOptions = $this->defaultResponseOptions();
         }
 
-        if ($this->inputType === 'number' && blank($this->weightPercentage)) {
+        $this->weightPercentageEnabled = $this->inputType === 'number';
+
+        if ($this->weightPercentageEnabled && blank($this->weightPercentage)) {
             $this->weightPercentage = '0';
         }
+    }
+
+    public function updatedWeightPercentageEnabled(): void
+    {
+        if (! $this->weightPercentageEnabled) {
+            $this->weightPercentage = null;
+        }
+
+        $this->resetValidation('weightPercentage');
     }
 
     public function addResponseOption(): void
@@ -209,8 +224,10 @@ class ManualInspectionChecklistPage extends Page
             'inputType' => ['required', 'in:number,select'],
             'description' => ['nullable', 'string', 'max:255'],
             'isRequired' => ['boolean'],
+            'weightPercentageEnabled' => ['boolean'],
             'weightPercentage' => [
                 'exclude_unless:inputType,number',
+                'exclude_if:weightPercentageEnabled,false',
                 'required',
                 'numeric',
                 'min:0',
@@ -321,7 +338,9 @@ class ManualInspectionChecklistPage extends Page
                 'checklist_name' => trim($this->checklistName),
                 'description' => trim($this->description) !== '' ? trim($this->description) : null,
                 'input_type' => $this->inputType,
-                'weight_percentage' => $this->inputType === 'number' && filled($this->weightPercentage)
+                'weight_percentage' => $this->inputType === 'number'
+                    && $this->weightPercentageEnabled
+                    && filled($this->weightPercentage)
                     ? number_format((float) $this->weightPercentage, 2, '.', '')
                     : null,
                 'response_options' => $this->inputType === 'select'
@@ -444,6 +463,7 @@ class ManualInspectionChecklistPage extends Page
         $this->inputType = 'select';
         $this->description = '';
         $this->isRequired = true;
+        $this->weightPercentageEnabled = false;
         $this->weightPercentage = '0';
         $this->responseOptions = $this->defaultResponseOptions();
         $this->formOpen = false;

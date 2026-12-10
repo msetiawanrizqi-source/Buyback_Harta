@@ -188,7 +188,8 @@
                                 </tr>
                             @endforeach
                             <tr>
-                                <th colspan="2">Total keseluruhan</th>
+                                <th>Total keseluruhan</th>
+                                <th>{{ $this->items->count() }}</th>
                                 <th>{{ rtrim(rtrim(number_format($allTypesTotalWeight, 3, ',', '.'), '0'), ',') }} g</th>
                             </tr>
                         </tbody>

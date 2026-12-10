@@ -99,9 +99,6 @@ class RecentBuybackTransactions extends BaseWidget
                 TextColumn::make('creator.full_name')
                     ->label('Pelaksana')
                     ->placeholder('-'),
-                TextColumn::make('creator.department.department_name')
-                    ->label('Departemen')
-                    ->placeholder('-'),
             ])
             ->filters([
                 SelectFilter::make('department_id')

@@ -165,6 +165,30 @@
             padding: 9px 7px;
         }
 
+        .document-qc-weight {
+            display: grid;
+            gap: 2px;
+        }
+
+        .document-weight-difference {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            color: #52525b;
+            font-size: 10px;
+            line-height: 1.3;
+            white-space: nowrap;
+        }
+
+        .document-weight-difference.is-over-tolerance {
+            color: #dc2626;
+            font-weight: 600;
+        }
+
+        .document-weight-difference.is-unavailable {
+            color: #a1a1aa;
+        }
+
         .document-item-results .document-empty-cell {
             background: #fafafa;
             padding: 14px 8px;
@@ -345,6 +369,13 @@
 
             return $recommendation?->recommendation_text;
         };
+        $formatQcScore = static function (mixed $score): string {
+            if (! is_numeric($score)) {
+                return '-';
+            }
+
+            return rtrim(rtrim(number_format((float) $score, 2, ',', '.'), '0'), ',').' / 100';
+        };
         $groupItemsBySku = fn ($items) => $items->groupBy(
             fn ($item): string => filled($item->sku_snapshot)
                 ? 'sku:'.mb_strtolower(trim($item->sku_snapshot))
@@ -450,6 +481,11 @@
                                             $item->goldType?->type_name,
                                             is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
                                         ) ?? '—';
+                                        $weightDifference = is_numeric($item->weight_snapshot) && is_numeric($measuredWeight)
+                                            ? \App\Filament\Widgets\WeightDiscrepancies::weightDifference($item)
+                                            : null;
+                                        $isWeightDifferenceAboveTolerance = $weightDifference !== null
+                                            && $weightDifference > \App\Filament\Widgets\WeightDiscrepancies::TOLERANCE_GRAMS;
                                     @endphp
                                     <tr>
                                         @if ($loop->first)
@@ -460,10 +496,29 @@
                                             <strong class="item-code">{{ $displayItemCode }}</strong>
                                             <small>{{ $displayType }}@if ($item->weight_snapshot !== null) · Data produk: {{ rtrim(rtrim(number_format((float) $item->weight_snapshot, 3, ',', '.'), '0'), ',') }} g @endif</small>
                                         </td>
-                                        <td>{{ is_numeric($measuredWeight) ? rtrim(rtrim(number_format((float) $measuredWeight, 3, ',', '.'), '0'), ',').' g' : '—' }}</td>
-                                        <td>{{ is_numeric($item->inspection?->recommendation_score)
-                                            ? number_format((float) $item->inspection->recommendation_score, 2, ',', '.').' / 100'
-                                            : '-' }}</td>
+                                        <td>
+                                            <div class="document-qc-weight">
+                                                <span>{{ is_numeric($measuredWeight) ? rtrim(rtrim(number_format((float) $measuredWeight, 3, ',', '.'), '0'), ',').' g' : '—' }}</span>
+                                                <small @class([
+                                                    'document-weight-difference',
+                                                    'is-over-tolerance' => $isWeightDifferenceAboveTolerance,
+                                                    'is-within-tolerance' => $weightDifference !== null && ! $isWeightDifferenceAboveTolerance,
+                                                    'is-unavailable' => $weightDifference === null,
+                                                ])>
+                                                    @if ($isWeightDifferenceAboveTolerance)
+                                                        <x-filament::icon
+                                                            icon="heroicon-o-exclamation-triangle"
+                                                            style="width: 12px; height: 12px;"
+                                                            aria-hidden="true"
+                                                        />
+                                                    @endif
+                                                    Selisih: {{ $weightDifference !== null
+                                                        ? \App\Filament\Widgets\WeightDiscrepancies::formatWeight($weightDifference).' g'
+                                                        : '—' }}
+                                                </small>
+                                            </div>
+                                        </td>
+                                        <td>{{ $formatQcScore($item->inspection?->recommendation_score) }}</td>
                                         <td>{{ $recommendationTextForScore($item->inspection?->recommendation_score) ?? '-' }}</td>
                                     </tr>
                                 @endforeach
@@ -509,6 +564,11 @@
                                             $item->goldType?->type_name,
                                             is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
                                         ) ?? '—';
+                                        $weightDifference = is_numeric($item->weight_snapshot) && is_numeric($measuredWeight)
+                                            ? \App\Filament\Widgets\WeightDiscrepancies::weightDifference($item)
+                                            : null;
+                                        $isWeightDifferenceAboveTolerance = $weightDifference !== null
+                                            && $weightDifference > \App\Filament\Widgets\WeightDiscrepancies::TOLERANCE_GRAMS;
                                     @endphp
                                     <tr>
                                         @if ($loop->first)
@@ -525,10 +585,29 @@
                                                 · {{ $item->inspection?->result_status === 'rejected' ? 'Ditolak' : 'Belum diperiksa' }}
                                             </small>
                                         </td>
-                                        <td>{{ is_numeric($measuredWeight) ? rtrim(rtrim(number_format((float) $measuredWeight, 3, ',', '.'), '0'), ',').' g' : '—' }}</td>
-                                        <td>{{ is_numeric($item->inspection?->recommendation_score)
-                                            ? number_format((float) $item->inspection->recommendation_score, 2, ',', '.').' / 100'
-                                            : '-' }}</td>
+                                        <td>
+                                            <div class="document-qc-weight">
+                                                <span>{{ is_numeric($measuredWeight) ? rtrim(rtrim(number_format((float) $measuredWeight, 3, ',', '.'), '0'), ',').' g' : '—' }}</span>
+                                                <small @class([
+                                                    'document-weight-difference',
+                                                    'is-over-tolerance' => $isWeightDifferenceAboveTolerance,
+                                                    'is-within-tolerance' => $weightDifference !== null && ! $isWeightDifferenceAboveTolerance,
+                                                    'is-unavailable' => $weightDifference === null,
+                                                ])>
+                                                    @if ($isWeightDifferenceAboveTolerance)
+                                                        <x-filament::icon
+                                                            icon="heroicon-o-exclamation-triangle"
+                                                            style="width: 12px; height: 12px;"
+                                                            aria-hidden="true"
+                                                        />
+                                                    @endif
+                                                    Selisih: {{ $weightDifference !== null
+                                                        ? \App\Filament\Widgets\WeightDiscrepancies::formatWeight($weightDifference).' g'
+                                                        : '—' }}
+                                                </small>
+                                            </div>
+                                        </td>
+                                        <td>{{ $formatQcScore($item->inspection?->recommendation_score) }}</td>
                                         <td>{{ $recommendationTextForScore($item->inspection?->recommendation_score) ?? '-' }}</td>
                                     </tr>
                                 @endforeach

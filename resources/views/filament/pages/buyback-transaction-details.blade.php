@@ -230,12 +230,11 @@
                                                                     {{ $this->inspectionDetailValue($detail) }}
                                                                 @endif
                                                             </span>
-                                                            <small>
-                                                                Bobot:
-                                                                {{ is_numeric($detail->weight_percentage_snapshot)
-                                                                    ? number_format((float) $detail->weight_percentage_snapshot, 2, ',', '.').'%'
-                                                                    : '—' }}
-                                                            </small>
+                                                            @if (is_numeric($detail->weight_percentage_snapshot))
+                                                                <small>
+                                                                    Bobot: {{ number_format((float) $detail->weight_percentage_snapshot, 2, ',', '.') }}%
+                                                                </small>
+                                                            @endif
                                                             @if (filled($detail->notes))
                                                                 <small>{{ $detail->notes }}</small>
                                                             @endif

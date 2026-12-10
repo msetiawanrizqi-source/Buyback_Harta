@@ -231,6 +231,23 @@ class BuybackTransactionResource extends Resource
                     ->relationship('channel', 'channel_name')
                     ->searchable()
                     ->preload(),
+                Filter::make('received_date')
+                    ->label('Tanggal penerimaan')
+                    ->form([
+                        DatePicker::make('from')
+                            ->label('Dari tanggal'),
+                        DatePicker::make('until')
+                            ->label('Sampai tanggal'),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => $query
+                        ->when(
+                            $data['from'] ?? null,
+                            fn (Builder $query, string $date): Builder => $query->whereDate('received_date', '>=', $date),
+                        )
+                        ->when(
+                            $data['until'] ?? null,
+                            fn (Builder $query, string $date): Builder => $query->whereDate('received_date', '<=', $date),
+                        )),
             ])
             ->actions([
                 Action::make('continueInspection')

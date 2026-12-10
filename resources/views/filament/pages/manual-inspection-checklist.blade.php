@@ -141,33 +141,49 @@
                             </div>
 
                             <div class="manual-checklist-required-weight">
-                                <label for="checklist-required" class="manual-checklist-required">
-                                    <x-filament::input.checkbox
-                                        id="checklist-required"
-                                        wire:model="isRequired"
-                                    />
-                                    <span>
-                                        <span class="manual-checklist-required-title">Wajib diisi</span>
-                                        <span class="manual-checklist-required-description">QC tidak dapat disimpan sebelum pemeriksaan ini diisi.</span>
-                                    </span>
-                                </label>
+                                <div class="manual-checklist-required-weight-options">
+                                    <label for="checklist-required" class="manual-checklist-required">
+                                        <x-filament::input.checkbox
+                                            id="checklist-required"
+                                            wire:model="isRequired"
+                                        />
+                                        <span>
+                                            <span class="manual-checklist-required-title">Wajib diisi</span>
+                                            <span class="manual-checklist-required-description">QC tidak dapat disimpan sebelum pemeriksaan ini diisi.</span>
+                                        </span>
+                                    </label>
+                                    @if ($inputType === 'number')
+                                        <label for="checklist-weight-percentage-enabled" class="manual-checklist-required">
+                                            <x-filament::input.checkbox
+                                                id="checklist-weight-percentage-enabled"
+                                                wire:model.live="weightPercentageEnabled"
+                                            />
+                                            <span>
+                                                <span class="manual-checklist-required-title">Gunakan persentase</span>
+                                                <span class="manual-checklist-required-description">Nonaktifkan agar hasil ukur tidak masuk ke skor bobot QC.</span>
+                                            </span>
+                                        </label>
+                                    @endif
+                                </div>
                                 @if ($inputType === 'number')
                                     <div class="manual-checklist-field">
                                         <label for="checklist-weight-percentage" class="manual-checklist-field-label">
                                             Persentase (%)
+                                            @if ($weightPercentageEnabled)
+                                                <span class="text-danger-600">*</span>
+                                            @endif
                                         </label>
-                                        <x-filament::input.wrapper>
-                                            <x-filament::input
-                                                id="checklist-weight-percentage"
-                                                type="number"
-                                                wire:model="weightPercentage"
-                                                min="0"
-                                                max="100"
-                                                step="0.01"
-                                                inputmode="decimal"
-                                                required
-                                            />
-                                        </x-filament::input.wrapper>
+                                        <input
+                                            id="checklist-weight-percentage"
+                                            type="number"
+                                            wire:model="weightPercentage"
+                                            min="0"
+                                            max="100"
+                                            step="0.01"
+                                            inputmode="decimal"
+                                            @disabled(! $weightPercentageEnabled)
+                                            @required($weightPercentageEnabled)
+                                        >
                                         @error('weightPercentage')
                                             <p class="manual-checklist-field-error">{{ $message }}</p>
                                         @enderror

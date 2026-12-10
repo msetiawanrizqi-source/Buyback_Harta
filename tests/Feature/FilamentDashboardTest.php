@@ -365,6 +365,84 @@ class FilamentDashboardTest extends TestCase
         $this->assertDatabaseCount('inspection_checklists', 1);
     }
 
+    public function test_number_checklist_percentage_can_be_disabled_and_is_required_when_enabled(): void
+    {
+        $this->actingAs($this->createUser('active'));
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Ring',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $page = Livewire::test(ManualInspectionChecklistPage::class)
+            ->set('selectedGoldTypeId', $goldTypeId)
+            ->call('startCreating')
+            ->set('inputType', 'number')
+            ->set('checklistName', 'Hasil ukur tambahan')
+            ->assertSet('weightPercentageEnabled', true)
+            ->set('weightPercentageEnabled', false)
+            ->assertSet('weightPercentage', null);
+
+        $page->assertSee('id="checklist-weight-percentage"', false);
+
+        $page->call('saveChecklist')->assertHasNoErrors();
+        $checklistId = (int) DB::table('inspection_checklists')
+            ->where('gold_type_id', $goldTypeId)
+            ->where('checklist_name', 'Hasil ukur tambahan')
+            ->value('checklist_id');
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $checklistId,
+            'weight_percentage' => null,
+        ]);
+
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $checklistId)
+            ->update(['weight_percentage' => '25.00']);
+
+        $page
+            ->call('editChecklist', $checklistId)
+            ->assertSet('weightPercentageEnabled', true)
+            ->assertSet('weightPercentage', '25.00')
+            ->set('weightPercentageEnabled', false)
+            ->assertSet('weightPercentage', null)
+            ->call('saveChecklist')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $checklistId,
+            'weight_percentage' => null,
+        ]);
+
+        $page
+            ->call('editChecklist', $checklistId)
+            ->assertSet('weightPercentageEnabled', false)
+            ->set('weightPercentageEnabled', true)
+            ->assertSet('weightPercentage', null)
+            ->call('saveChecklist')
+            ->assertHasErrors(['weightPercentage' => 'required']);
+
+        $page->assertSee('id="checklist-weight-percentage"', false);
+        $page->assertSee('wire:model="weightPercentage"', false);
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($page->html());
+        $percentageInput = $dom->getElementById('checklist-weight-percentage');
+        $this->assertNotNull($percentageInput);
+        $this->assertFalse($percentageInput->hasAttribute('disabled'));
+
+        $page
+            ->set('weightPercentage', '25')
+            ->call('saveChecklist')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $checklistId,
+            'weight_percentage' => '25.00',
+        ]);
+    }
+
     public function test_qc_recommendations_can_be_created_updated_validated_and_deleted(): void
     {
         $this->actingAs($this->createUser('active'));
@@ -938,9 +1016,19 @@ class FilamentDashboardTest extends TestCase
                 'BB-RECENT-06',
                 'BB-RECENT-05',
                 'BB-RECENT-04',
-            ]);
+            ])
+            ->assertSee('Pelaksana')
+            ->assertSee('Lihat detail')
+            ->assertSee(BuybackTransactionDetails::getUrl([
+                'record' => $transactions[8]->getKey(),
+            ]), false);
 
         $this->assertCount(5, $widget->instance()->getTableRecords());
+        $columnLabels = array_map(
+            fn ($column): ?string => $column->getLabel(),
+            $widget->instance()->getTable()->getColumns(),
+        );
+        $this->assertNotContains('Departemen', $columnLabels);
         $this->assertStringNotContainsString('fi-ta-pagination', $widget->html());
         $this->assertStringNotContainsString('Per page', $widget->html());
 
@@ -1583,6 +1671,57 @@ class FilamentDashboardTest extends TestCase
             ->assertCanSeeTableRecords([$ownActive, $otherActive]);
     }
 
+    public function test_completed_transaction_list_filters_by_received_date_with_channel_search_and_reset(): void
+    {
+        $user = $this->createUser('active');
+        $now = now();
+        $channelIds = [];
+
+        foreach (['Completed Date A', 'Completed Date B'] as $channelName) {
+            $channelIds[] = DB::table('channels')->insertGetId([
+                'channel_name' => $channelName,
+                'status' => 'active',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], 'channel_id');
+        }
+
+        $todayTransaction = $this->createDashboardTransaction(
+            $user,
+            $channelIds[0],
+            'BB-COMPLETED-DATE-001',
+            'completed',
+        );
+        $yesterdayTransaction = $this->createDashboardTransaction(
+            $user,
+            $channelIds[1],
+            'BB-COMPLETED-DATE-002',
+            'completed',
+        );
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $yesterdayTransaction->transaction_id)
+            ->update(['received_date' => $now->copy()->subDay()->toDateString()]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+
+        Livewire::test(ListBuybackItems::class)
+            ->assertCanSeeTableRecords([$todayTransaction, $yesterdayTransaction])
+            ->filterTable('received_date', [
+                'from' => $now->toDateString(),
+                'until' => $now->toDateString(),
+            ])
+            ->assertCanSeeTableRecords([$todayTransaction])
+            ->assertCanNotSeeTableRecords([$yesterdayTransaction])
+            ->filterTable('channel_id', $channelIds[0])
+            ->searchTable('BB-COMPLETED-DATE-001')
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$todayTransaction])
+            ->removeTableFilters()
+            ->searchTable('')
+            ->assertCanSeeTableRecords([$todayTransaction, $yesterdayTransaction]);
+    }
+
     public function test_transaction_list_filters_by_channel_with_other_filters_and_reset(): void
     {
         $user = $this->createUser('active');
@@ -1606,7 +1745,7 @@ class FilamentDashboardTest extends TestCase
                 'transaction_number' => 'BB-CHANNEL-FILTER-00'.($index + 1),
                 'channel_id' => $channelId,
                 'created_by' => $user->user_id,
-                'received_date' => $now->toDateString(),
+                'received_date' => $now->copy()->subDays($index)->toDateString(),
                 'letter_number' => 'LETTER-CHANNEL-FILTER-00'.($index + 1),
                 'expected_item_count' => 0,
                 'transaction_status' => 'received',
@@ -1626,14 +1765,22 @@ class FilamentDashboardTest extends TestCase
 
         Livewire::test(ListBuybackTransactions::class)
             ->assertCanSeeTableRecords($transactions)
+            ->filterTable('received_date', [
+                'from' => $now->toDateString(),
+                'until' => $now->toDateString(),
+            ])
+            ->assertCanSeeTableRecords([$transactions->get($channelIds[0])])
+            ->assertCanNotSeeTableRecords([$transactions->get($channelIds[1])])
             ->filterTable('channel_id', $channelIds[0])
             ->assertCanSeeTableRecords([$transactions->get($channelIds[0])])
             ->assertCanNotSeeTableRecords([$transactions->get($channelIds[1])])
             ->filterTable('transaction_status', 'received')
             ->filterTable('stale', true)
+            ->searchTable('BB-CHANNEL-FILTER-001')
             ->assertCountTableRecords(1)
             ->assertCanSeeTableRecords([$transactions->get($channelIds[0])])
-            ->removeTableFilter('channel_id')
+            ->removeTableFilters()
+            ->searchTable('')
             ->assertCanSeeTableRecords($transactions);
     }
 
@@ -2429,12 +2576,15 @@ class FilamentDashboardTest extends TestCase
     public function test_buyback_receipt_shows_saved_qc_recommendation_score_for_approved_items(): void
     {
         [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        app(InspectionChecklistSeeder::class)->run();
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
         $now = now();
         $itemId = DB::table('buyback_items')->insertGetId([
             'transaction_id' => $transactionId,
             'gold_type_id' => $goldTypeId,
             'identification_method' => 'qr_link',
             'identification_code' => 'RECEIPT-WEIGHT-SCORE',
+            'weight_snapshot' => '1.000',
             'item_status' => 'approved',
             'created_at' => $now,
             'updated_at' => $now,
@@ -2453,6 +2603,7 @@ class FilamentDashboardTest extends TestCase
             'gold_type_id' => $goldTypeId,
             'identification_method' => 'qr_link',
             'identification_code' => 'RECEIPT-REJECTED-WEIGHT-SCORE',
+            'weight_snapshot' => '0.500',
             'item_status' => 'rejected',
             'created_at' => $now,
             'updated_at' => $now,
@@ -2471,6 +2622,7 @@ class FilamentDashboardTest extends TestCase
             'gold_type_id' => $goldTypeId,
             'identification_method' => 'qr_link',
             'identification_code' => 'RECEIPT-EMPTY-WEIGHT-SCORE',
+            'weight_snapshot' => '0.500',
             'item_status' => 'pending',
             'created_at' => $now,
             'updated_at' => $now,
@@ -2493,6 +2645,35 @@ class FilamentDashboardTest extends TestCase
             'created_at' => $now,
             'updated_at' => $now,
         ]);
+        DB::table('inspection_details')->insert([
+            [
+                'inspection_id' => DB::table('inspections')->where('item_id', $itemId)->value('inspection_id'),
+                'checklist_id' => $weightChecklistId,
+                'checklist_name_snapshot' => 'Berat Emas',
+                'result' => 'measured',
+                'manual_value' => '1.015',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'inspection_id' => DB::table('inspections')->where('item_id', $rejectedItemId)->value('inspection_id'),
+                'checklist_id' => $weightChecklistId,
+                'checklist_name_snapshot' => 'Berat Emas',
+                'result' => 'measured',
+                'manual_value' => '0.505',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'inspection_id' => DB::table('inspections')->where('item_id', $unmatchedItemId)->value('inspection_id'),
+                'checklist_id' => $weightChecklistId,
+                'checklist_name_snapshot' => 'Berat Emas',
+                'result' => 'measured',
+                'manual_value' => '0.750',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+        ]);
         InspectionRecommendation::query()->create([
             'minimum_score' => '70.00',
             'maximum_score' => '75.00',
@@ -2512,18 +2693,27 @@ class FilamentDashboardTest extends TestCase
             'is_active' => false,
         ]);
 
-        $this->get(route('buyback.transactions.receipt.device', [
+        $html = $this->get(route('buyback.transactions.receipt.device', [
             'transaction' => $transactionId,
         ]))
             ->assertOk()
             ->assertSee('<th>Hasil bobot QC</th>', false)
             ->assertSee('<th>Rekomendasi</th>', false)
-            ->assertSee('<td>73,50 / 100</td>', false)
-            ->assertSee('<td>0,00 / 100</td>', false)
+            ->assertSee('<td>73,5 / 100</td>', false)
+            ->assertSee('<td>0 / 100</td>', false)
+            ->assertSee('<td>50 / 100</td>', false)
             ->assertSee('<td>-</td>', false)
+            ->assertSee('Selisih: 0,015 g')
+            ->assertSee('Selisih: 0,005 g')
+            ->assertSee('Selisih: —')
+            ->assertSee('document-weight-difference is-over-tolerance', false)
+            ->assertSee('document-weight-difference is-within-tolerance', false)
             ->assertSee('Rekomendasi untuk bobot lolos.')
             ->assertSee('Rekomendasi untuk bobot nol.')
-            ->assertDontSee('Rekomendasi nonaktif tidak ditampilkan.');
+            ->assertDontSee('Rekomendasi nonaktif tidak ditampilkan.')
+            ->getContent();
+
+        $this->assertSame(2, substr_count($html, 'Selisih: —'));
     }
 
     public function test_transaction_document_groups_items_with_the_same_sku_and_numbers_each_sku_once(): void
@@ -3581,8 +3771,10 @@ class FilamentDashboardTest extends TestCase
                 'Micro Goldbar', '1', '0,25 g',
                 'Small Goldbar', '9', '19 g',
                 'Goldbar', '1', '1,25 g',
-                'Total keseluruhan', '20,5 g',
-            ])
+                '<th>Total keseluruhan</th>',
+                '<th>11</th>',
+                '<th>20,5 g</th>',
+            ], false)
             ->assertSee('<td>Small Goldbar</td>', false)
             ->assertDontSee('Kadar')
             ->assertSee('is-scrollable', false)
@@ -3929,7 +4121,7 @@ class FilamentDashboardTest extends TestCase
         $this->assertStringContainsString('<option value="all">Semua status</option>', $mintedFilterMarkup[1]);
         $this->assertStringContainsString('<option value="approved">Lolos</option>', $mintedFilterMarkup[1]);
         $this->assertStringContainsString('<option value="rejected">Ditolak</option>', $mintedFilterMarkup[1]);
-        $this->assertStringNotContainsString('<option value="pending">Belum diperiksa</option>', $mintedFilterMarkup[1]);
+        $this->assertStringContainsString('<option value="pending">Belum diperiksa</option>', $mintedFilterMarkup[1]);
         $this->assertSame(
             1,
             preg_match(
@@ -3967,8 +4159,15 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Tidak ada barang yang cocok dengan pencarian atau filter.')
             ->set('mintedSearch', '')
             ->set('mintedStatusFilter', 'pending')
-            ->assertSet('mintedStatusFilter', 'all')
-            ->assertSee('qc-item-'.$mintedItemId, false)
+            ->assertSet('mintedStatusFilter', 'pending')
+            ->assertSee('qc-item-'.$microMintedItemId, false)
+            ->assertDontSee('qc-item-'.$mintedItemId, false)
+            ->set('mintedSearch', 'MINTED-TABLE-ITEM')
+            ->assertSee('qc-item-'.$microMintedItemId, false)
+            ->assertDontSee('qc-item-'.$mintedItemId, false)
+            ->set('mintedSearch', 'no-matching-item')
+            ->assertSee('Tidak ada barang yang cocok dengan pencarian atau filter.')
+            ->set('mintedSearch', '')
             ->assertSee('qc-item-'.$microMintedItemId, false);
     }
 
@@ -4615,6 +4814,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('41 / 100')
             ->assertSee('Segel baik')
             ->assertSee('0.900 g')
+            ->assertSee('Bobot:')
             ->assertSee('40,00%')
             ->assertSee('60,00%');
     }
@@ -4711,6 +4911,69 @@ class FilamentDashboardTest extends TestCase
             'recommendation_score' => '85.00',
             'result_status' => 'rejected',
         ]);
+    }
+
+    public function test_number_checklist_without_percentage_is_excluded_from_qc_score_and_detail_weight(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-WEIGHT-DISABLED-ITEM',
+            'weight_snapshot' => '1.000',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(InspectionChecklistSeeder::class)->run();
+        $bullionChecklistId = $this->checklistId($goldTypeId, 'BullionProtect');
+        $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $weightChecklistId)
+            ->update(['weight_percentage' => '100.00']);
+        $unweightedChecklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Hasil ukur tambahan',
+            'input_type' => 'number',
+            'is_required' => true,
+            'weight_percentage' => null,
+            'display_order' => 30,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'checklist_id');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $inspection = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->set("checklistValues.{$bullionChecklistId}", 'present')
+            ->set("checklistValues.{$weightChecklistId}", '1.000')
+            ->set("weightConditions.{$weightChecklistId}", 'matching')
+            ->set("checklistValues.{$unweightedChecklistId}", '2.500')
+            ->call('saveInspection')
+            ->assertReturned(['recommendationScore' => 100, 'recommendationText' => null])
+            ->call('saveInspection', 'approved', 100)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'recommendation_score' => '100.00',
+        ]);
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $unweightedChecklistId,
+            'weight_percentage_snapshot' => null,
+            'manual_value' => '2.500',
+        ]);
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk()
+            ->assertSee('Hasil ukur tambahan')
+            ->assertSee('2.500')
+            ->assertDontSee('Bobot: —', false);
     }
 
     public function test_reopened_inspection_uses_loaded_zero_weight_choices_instead_of_saved_score(): void

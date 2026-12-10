@@ -120,7 +120,7 @@ class InspectBuyback extends Page
 
     private function normalizeMintedStatusFilter(): void
     {
-        if (! in_array($this->mintedStatusFilter, ['all', 'approved', 'rejected'], true)) {
+        if (! in_array($this->mintedStatusFilter, ['all', 'approved', 'rejected', 'pending'], true)) {
             $this->mintedStatusFilter = 'all';
         }
     }
@@ -363,6 +363,10 @@ class InspectBuyback extends Page
         $totalWeightHundredths = 0;
 
         foreach ($this->checklists as $checklist) {
+            if ($checklist->input_type === 'number' && $checklist->weight_percentage === null) {
+                continue;
+            }
+
             if ($checklist->input_type === 'select') {
                 $passingWeights = [];
 
@@ -404,6 +408,10 @@ class InspectBuyback extends Page
         $hasCalculatedWeight = false;
 
         foreach ($this->checklists as $checklist) {
+            if ($checklist->input_type === 'number' && $checklist->weight_percentage === null) {
+                continue;
+            }
+
             $key = (int) $checklist->getKey();
             $value = $this->checklistValues[$key] ?? null;
             $selectedOption = $checklist->input_type === 'select'

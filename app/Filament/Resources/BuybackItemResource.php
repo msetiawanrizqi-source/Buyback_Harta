@@ -7,11 +7,13 @@ use App\Filament\Resources\BuybackItemResource\Pages;
 use App\Filament\Resources\Concerns\AuthorizesFilamentResource;
 use App\Filament\Resources\Concerns\ScopesBuybackTransactionsByDepartment;
 use App\Models\BuybackTransaction;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Support\Enums\FontWeight;
 use Filament\Tables\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -95,6 +97,23 @@ class BuybackItemResource extends Resource
                     ->relationship('channel', 'channel_name')
                     ->searchable()
                     ->preload(),
+                Filter::make('received_date')
+                    ->label('Tanggal penerimaan')
+                    ->form([
+                        DatePicker::make('from')
+                            ->label('Dari tanggal'),
+                        DatePicker::make('until')
+                            ->label('Sampai tanggal'),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => $query
+                        ->when(
+                            $data['from'] ?? null,
+                            fn (Builder $query, string $date): Builder => $query->whereDate('received_date', '>=', $date),
+                        )
+                        ->when(
+                            $data['until'] ?? null,
+                            fn (Builder $query, string $date): Builder => $query->whereDate('received_date', '<=', $date),
+                        )),
             ])
             ->actions([
                 Action::make('viewDetails')
