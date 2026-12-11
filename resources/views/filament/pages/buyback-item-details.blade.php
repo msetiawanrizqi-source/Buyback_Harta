@@ -43,13 +43,13 @@
                 </div>
                 <div>
                     <span>Channel</span>
-                    <strong>{{ $item->transaction?->channel?->channel_name ?: '—' }}</strong>
+                    <strong>{{ $item->transaction?->channelNameForHistory() ?: '—' }}</strong>
                 </div>
                 <div>
                     <span>Jenis emas</span>
                     <strong>{{ \App\Models\BuybackTransaction::goldTypeLabel(
-                        $item->goldType?->type_name,
-                        is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                        $item->goldTypeNameForHistory(),
+                        null,
                     ) ?: '—' }}</strong>
                 </div>
                 <div>

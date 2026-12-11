@@ -25,6 +25,31 @@ window.confirmChecklistDeactivation = async (component, checklistId) => {
     }
 };
 
+window.confirmChecklistDelete = async (component, checklistId) => {
+    const isDarkMode = document.documentElement.classList.contains('dark')
+        || document.body.classList.contains('dark');
+    const result = await Swal.fire({
+        icon: 'warning',
+        title: 'Hapus pemeriksaan?',
+        text: 'Checklist yang sudah digunakan pada hasil QC tidak dapat dihapus.',
+        showCancelButton: true,
+        confirmButtonText: 'Ya, hapus',
+        cancelButtonText: 'Batal',
+        reverseButtons: true,
+        customClass: {
+            popup: isDarkMode ? 'buyback-swal-popup buyback-swal-popup-dark' : 'buyback-swal-popup',
+            title: 'buyback-swal-title',
+            htmlContainer: 'buyback-swal-content',
+            confirmButton: 'buyback-swal-confirm',
+            cancelButton: 'buyback-swal-cancel',
+        },
+    });
+
+    if (result.isConfirmed) {
+        await component.call('deleteChecklist', checklistId);
+    }
+};
+
 window.confirmQcRecommendationDelete = async (component, recommendationId) => {
     const isDarkMode = document.documentElement.classList.contains('dark')
         || document.body.classList.contains('dark');

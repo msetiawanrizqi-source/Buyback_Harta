@@ -45,6 +45,7 @@ class InspectionRecommendationsPage extends Page
     public function recommendations(): Collection
     {
         return InspectionRecommendation::query()
+            ->withCount('inspections')
             ->orderBy('minimum_score')
             ->orderBy('maximum_score')
             ->orderBy('recommendation_id')
@@ -131,7 +132,7 @@ class InspectionRecommendationsPage extends Page
             'sweet-alert',
             icon: 'success',
             title: 'Rekomendasi dihapus',
-            text: 'Aturan rekomendasi QC sudah dihapus.',
+            text: 'Aturan rekomendasi QC yang belum digunakan sudah dihapus.',
         );
     }
 

@@ -179,13 +179,13 @@ class BuybackTransactionResource extends Resource
                     ->placeholder('Belum dibuat')
                     ->searchable()
                     ->sortable(),
-                TextColumn::make('department_name')
+                TextColumn::make('department_name_snapshot')
                     ->label('Departemen')
-                    ->state(fn (BuybackTransaction $record): ?string => $record->department?->department_name
-                        ?? $record->creator?->department?->department_name)
+                    ->state(fn (BuybackTransaction $record): ?string => $record->departmentNameForHistory())
                     ->placeholder('—')
                     ->visible(fn (): bool => static::isBuybackTransactionAdministrator()),
-                TextColumn::make('channel.channel_name')
+                TextColumn::make('channel_name_snapshot')
+                    ->state(fn (BuybackTransaction $record): ?string => $record->channelNameForHistory())
                     ->label('Channel')
                     ->sortable(),
                 TextColumn::make('creator.full_name')
@@ -469,16 +469,10 @@ class BuybackTransactionResource extends Resource
         }
 
         $hasGoldbarTarget = $record->itemTypeTargets()
-            ->whereHas('goldType', fn (Builder $query): Builder => $query->whereRaw(
-                'LOWER(TRIM(type_name)) = ?',
-                ['kilobar'],
-            ))
+            ->whereRaw('LOWER(TRIM(gold_type_name_snapshot)) = ?', ['kilobar'])
             ->exists();
         $hasNonGoldbarTarget = $record->itemTypeTargets()
-            ->whereHas('goldType', fn (Builder $query): Builder => $query->whereRaw(
-                'LOWER(TRIM(type_name)) != ?',
-                ['kilobar'],
-            ))
+            ->whereRaw('LOWER(TRIM(gold_type_name_snapshot)) != ?', ['kilobar'])
             ->exists();
 
         if ($hasGoldbarTarget && ! $hasNonGoldbarTarget && $user?->can('buyback.inspect')) {

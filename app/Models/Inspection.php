@@ -15,6 +15,8 @@ class Inspection extends Model
         'inspected_by',
         'result_status',
         'recommendation_score',
+        'recommendation_id',
+        'recommendation_text_snapshot',
         'rejection_reason',
         'inspected_at',
         'evidence_files',
@@ -37,6 +39,11 @@ class Inspection extends Model
     public function inspector(): BelongsTo
     {
         return $this->belongsTo(User::class, 'inspected_by', 'user_id');
+    }
+
+    public function recommendation(): BelongsTo
+    {
+        return $this->belongsTo(InspectionRecommendation::class, 'recommendation_id', 'recommendation_id');
     }
 
     public function details(): HasMany

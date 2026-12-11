@@ -356,12 +356,18 @@
         $notPassedItems = $items
             ->reject(fn ($item): bool => $item->inspection?->result_status === 'approved')
             ->values();
-        $recommendationTextForScore = static function (mixed $score) use ($recommendations): ?string {
-            if (! is_numeric($score)) {
+        $recommendationTextForScore = static function ($inspection) use ($recommendations): ?string {
+            if ($inspection?->recommendation_text_snapshot !== null) {
+                return $inspection->recommendation_text_snapshot !== ''
+                    ? $inspection->recommendation_text_snapshot
+                    : null;
+            }
+
+            if (! is_numeric($inspection?->recommendation_score)) {
                 return null;
             }
 
-            $score = (float) $score;
+            $score = (float) $inspection->recommendation_score;
             $recommendation = $recommendations->first(
                 fn (\App\Models\InspectionRecommendation $recommendation): bool => (float) $recommendation->minimum_score <= $score
                     && (float) $recommendation->maximum_score >= $score,
@@ -385,10 +391,10 @@
         $passedItemsBySku = $groupItemsBySku($passedItems);
         $notPassedItemsBySku = $groupItemsBySku($notPassedItems);
         $microSmallItems = $items
-            ->filter(fn ($item): bool => mb_strtolower(trim($item->goldType?->type_name ?? '')) !== 'kilobar')
+            ->filter(fn ($item): bool => mb_strtolower(trim($item->goldTypeNameForHistory() ?? '')) !== 'kilobar')
             ->values();
         $goldbarItems = $items->filter(
-            fn ($item): bool => mb_strtolower(trim($item->goldType?->type_name ?? '')) === 'kilobar',
+            fn ($item): bool => mb_strtolower(trim($item->goldTypeNameForHistory() ?? '')) === 'kilobar',
         )->values();
         $microSmallQrWeight = $microSmallItems->sum(
             fn ($item): float => is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : 0,
@@ -406,8 +412,8 @@
         $typeTotals = collect(['Micro Goldbar', 'Small Goldbar', 'Goldbar'])
             ->map(function (string $typeName) use ($items): array {
                 $typeItems = $items->filter(fn ($item): bool => \App\Models\BuybackTransaction::goldTypeLabel(
-                    $item->goldType?->type_name,
-                    is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                    $item->goldTypeNameForHistory(),
+                    null,
                 ) === $typeName);
                 $qcWeights = $typeItems->map(
                     fn ($item): mixed => $item->inspection?->details
@@ -442,7 +448,7 @@
         <section class="document-meta" aria-label="Informasi transaksi">
             <div><span>No. Surat</span><strong>{{ $transaction->letter_number ?: '—' }}</strong></div>
             <div><span>Tanggal</span><strong>{{ $transaction->received_date ? \Illuminate\Support\Carbon::parse($transaction->received_date)->format('d/m/Y') : '—' }}</strong></div>
-            <div><span>Channel</span><strong>{{ $transaction->channel?->channel_name ?? '—' }}</strong></div>
+            <div><span>Channel</span><strong>{{ $transaction->channelNameForHistory() ?? '—' }}</strong></div>
             <div><span>Pelaksana</span><strong>{{ $transaction->creator?->full_name ?? '—' }}</strong></div>
         </section>
 
@@ -478,8 +484,8 @@
                                             ? $item->ema_code_snapshot
                                             : ($item->production_code_snapshot ?: $item->identification_code ?: 'Barang');
                                         $displayType = \App\Models\BuybackTransaction::goldTypeLabel(
-                                            $item->goldType?->type_name,
-                                            is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                                            $item->goldTypeNameForHistory(),
+                                            null,
                                         ) ?? '—';
                                         $weightDifference = is_numeric($item->weight_snapshot) && is_numeric($measuredWeight)
                                             ? \App\Filament\Widgets\WeightDiscrepancies::weightDifference($item)
@@ -519,7 +525,7 @@
                                             </div>
                                         </td>
                                         <td>{{ $formatQcScore($item->inspection?->recommendation_score) }}</td>
-                                        <td>{{ $recommendationTextForScore($item->inspection?->recommendation_score) ?? '-' }}</td>
+                                        <td>{{ $recommendationTextForScore($item->inspection) ?? '-' }}</td>
                                     </tr>
                                 @endforeach
                             @empty
@@ -561,8 +567,8 @@
                                             ? $item->ema_code_snapshot
                                             : ($item->production_code_snapshot ?: $item->identification_code ?: 'Barang');
                                         $displayType = \App\Models\BuybackTransaction::goldTypeLabel(
-                                            $item->goldType?->type_name,
-                                            is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                                            $item->goldTypeNameForHistory(),
+                                            null,
                                         ) ?? '—';
                                         $weightDifference = is_numeric($item->weight_snapshot) && is_numeric($measuredWeight)
                                             ? \App\Filament\Widgets\WeightDiscrepancies::weightDifference($item)
@@ -608,7 +614,7 @@
                                             </div>
                                         </td>
                                         <td>{{ $formatQcScore($item->inspection?->recommendation_score) }}</td>
-                                        <td>{{ $recommendationTextForScore($item->inspection?->recommendation_score) ?? '-' }}</td>
+                                        <td>{{ $recommendationTextForScore($item->inspection) ?? '-' }}</td>
                                     </tr>
                                 @endforeach
                             @empty

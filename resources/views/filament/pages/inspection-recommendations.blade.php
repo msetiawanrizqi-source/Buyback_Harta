@@ -126,6 +126,7 @@
                                 <th>Rentang bobot (minimum – maksimum)</th>
                                 <th>Catatan rekomendasi</th>
                                 <th>Status</th>
+                                <th>Penggunaan data</th>
                                 <th>Aksi</th>
                             </tr>
                         </thead>
@@ -139,6 +140,11 @@
                                     <td>{{ $recommendation->recommendation_text }}</td>
                                     <td>{{ $recommendation->is_active ? 'Aktif' : 'Nonaktif' }}</td>
                                     <td>
+                                        {{ $recommendation->inspections_count > 0
+                                            ? 'Sudah digunakan; tidak dapat dihapus.'
+                                            : 'Belum digunakan' }}
+                                    </td>
+                                    <td>
                                         <div class="manual-checklist-row-actions">
                                             <x-filament::button
                                                 type="button"
@@ -150,16 +156,18 @@
                                             >
                                                 Edit
                                             </x-filament::button>
-                                            <x-filament::button
-                                                type="button"
-                                                color="danger"
-                                                outlined
-                                                size="sm"
-                                                icon="heroicon-m-trash"
-                                                x-on:click="confirmQcRecommendationDelete($wire, {{ $recommendation->getKey() }})"
-                                            >
-                                                Hapus
-                                            </x-filament::button>
+                                            @if ($recommendation->inspections_count === 0)
+                                                <x-filament::button
+                                                    type="button"
+                                                    color="danger"
+                                                    outlined
+                                                    size="sm"
+                                                    icon="heroicon-m-trash"
+                                                    x-on:click="confirmQcRecommendationDelete($wire, {{ $recommendation->getKey() }})"
+                                                >
+                                                    Hapus
+                                                </x-filament::button>
+                                            @endif
                                         </div>
                                     </td>
                                 </tr>

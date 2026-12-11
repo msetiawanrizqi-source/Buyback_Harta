@@ -59,7 +59,7 @@ class ManualInspectionChecklistPage extends Page
         abort_unless(self::canManageInspectionChecklists(), 403);
 
         $this->selectedGoldTypeId = GoldType::query()
-            ->where('status', 'active')
+            ->orderByRaw("CASE WHEN status = 'active' THEN 0 ELSE 1 END")
             ->orderBy('type_name')
             ->value('gold_type_id');
     }
@@ -78,7 +78,6 @@ class ManualInspectionChecklistPage extends Page
     public function goldTypes(): Collection
     {
         return GoldType::query()
-            ->where('status', 'active')
             ->orderBy('type_name')
             ->get();
     }
@@ -91,6 +90,7 @@ class ManualInspectionChecklistPage extends Page
         return InspectionChecklist::query()
             ->where('gold_type_id', $this->selectedGoldTypeId)
             ->where('status', 'active')
+            ->withCount('inspectionDetails')
             ->orderBy('display_order')
             ->orderBy('checklist_id')
             ->get();
@@ -104,6 +104,7 @@ class ManualInspectionChecklistPage extends Page
         return InspectionChecklist::query()
             ->where('gold_type_id', $this->selectedGoldTypeId)
             ->where('status', 'inactive')
+            ->withCount('inspectionDetails')
             ->orderBy('checklist_name')
             ->get();
     }
@@ -121,6 +122,7 @@ class ManualInspectionChecklistPage extends Page
     public function startCreating(): void
     {
         abort_unless($this->canManageInspectionChecklists(), 403);
+        $this->activeGoldTypeId();
 
         $this->resetForm();
         $this->formOpen = true;
@@ -132,7 +134,6 @@ class ManualInspectionChecklistPage extends Page
 
         $checklist = InspectionChecklist::query()
             ->where('gold_type_id', $this->selectedGoldTypeId)
-            ->where('status', 'active')
             ->findOrFail($checklistId);
 
         $this->resetValidation();
@@ -218,7 +219,16 @@ class ManualInspectionChecklistPage extends Page
     public function saveChecklist(): void
     {
         abort_unless($this->canManageInspectionChecklists(), 403);
-        $goldTypeId = $this->activeGoldTypeId();
+        $goldTypeId = $this->selectedGoldTypeId();
+
+        if (
+            $this->editingChecklistId === null
+            && ! GoldType::query()->whereKey($goldTypeId)->where('status', 'active')->exists()
+        ) {
+            $this->addError('selectedGoldTypeId', 'Checklist baru hanya dapat dibuat untuk jenis emas aktif.');
+
+            return;
+        }
         $this->validate([
             'checklistName' => ['required', 'string', 'max:150'],
             'inputType' => ['required', 'in:number,select'],
@@ -330,8 +340,8 @@ class ManualInspectionChecklistPage extends Page
                 ? new InspectionChecklist
                 : InspectionChecklist::query()
                     ->where('gold_type_id', $goldTypeId)
-                    ->where('status', 'active')
                     ->findOrFail($this->editingChecklistId);
+            $status = $checklist->exists ? $checklist->status : 'active';
 
             $checklist->fill([
                 'gold_type_id' => $goldTypeId,
@@ -365,7 +375,7 @@ class ManualInspectionChecklistPage extends Page
                     : ((int) InspectionChecklist::query()
                         ->where('gold_type_id', $goldTypeId)
                         ->max('display_order')) + 1,
-                'status' => 'active',
+                'status' => $status,
             ]);
             $checklist->save();
         });
@@ -385,7 +395,7 @@ class ManualInspectionChecklistPage extends Page
         abort_unless($this->canManageInspectionChecklists(), 403);
 
         $checklist = InspectionChecklist::query()
-            ->where('gold_type_id', $this->activeGoldTypeId())
+            ->where('gold_type_id', $this->selectedGoldTypeId())
             ->where('status', 'active')
             ->findOrFail($checklistId);
 
@@ -407,7 +417,7 @@ class ManualInspectionChecklistPage extends Page
     {
         abort_unless($this->canManageInspectionChecklists(), 403);
 
-        $goldTypeId = $this->activeGoldTypeId();
+        $goldTypeId = $this->selectedGoldTypeId();
         $checklist = InspectionChecklist::query()
             ->where('gold_type_id', $goldTypeId)
             ->where('status', 'inactive')
@@ -442,15 +452,41 @@ class ManualInspectionChecklistPage extends Page
         );
     }
 
-    protected function activeGoldTypeId(): int
+    public function deleteChecklist(int $checklistId): void
+    {
+        abort_unless($this->canManageInspectionChecklists(), 403);
+
+        $checklist = InspectionChecklist::query()
+            ->where('gold_type_id', $this->selectedGoldTypeId())
+            ->findOrFail($checklistId);
+        $checklist->delete();
+
+        if ($this->editingChecklistId === $checklistId) {
+            $this->resetForm();
+        }
+
+        $this->dispatch(
+            'sweet-alert',
+            icon: 'success',
+            title: 'Pemeriksaan dihapus',
+            text: 'Checklist yang belum digunakan sudah dihapus.',
+        );
+    }
+
+    protected function selectedGoldTypeId(): int
     {
         $this->validate([
             'selectedGoldTypeId' => ['required', 'integer', 'exists:gold_types,gold_type_id'],
         ]);
 
+        return (int) $this->selectedGoldTypeId;
+    }
+
+    protected function activeGoldTypeId(): int
+    {
         $goldType = GoldType::query()
             ->where('status', 'active')
-            ->findOrFail($this->selectedGoldTypeId);
+            ->findOrFail($this->selectedGoldTypeId());
 
         return (int) $goldType->getKey();
     }

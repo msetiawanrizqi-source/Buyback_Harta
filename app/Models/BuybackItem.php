@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
 
 class BuybackItem extends Model
 {
@@ -18,6 +19,7 @@ class BuybackItem extends Model
         'transaction_id',
         'gold_product_id',
         'gold_type_id',
+        'gold_type_name_snapshot',
         'identification_method',
         'identification_code',
         'qr_link_snapshot',
@@ -49,5 +51,32 @@ class BuybackItem extends Model
     public function inspection(): HasOne
     {
         return $this->hasOne(Inspection::class, 'item_id', 'item_id');
+    }
+
+    public function goldTypeNameForHistory(): ?string
+    {
+        return $this->gold_type_name_snapshot ?? $this->goldType?->type_name;
+    }
+
+    public function goldTypeLabelForHistory(): ?string
+    {
+        return BuybackTransaction::goldTypeLabel($this->goldTypeNameForHistory(), null);
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $item): void {
+            if ($item->gold_type_name_snapshot !== null) {
+                return;
+            }
+
+            $targetName = DB::table('buyback_transaction_type_targets')
+                ->where('transaction_id', $item->transaction_id)
+                ->where('gold_type_id', $item->gold_type_id)
+                ->value('gold_type_name_snapshot');
+
+            $item->gold_type_name_snapshot = $targetName
+                ?? GoldType::query()->whereKey($item->gold_type_id)->value('type_name');
+        });
     }
 }

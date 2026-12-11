@@ -8,8 +8,8 @@
             'Goldbar',
         ])->map(function (string $label) use ($items): array {
             $typeItems = $items->filter(fn ($item): bool => \App\Models\BuybackTransaction::goldTypeLabel(
-                $item->goldType?->type_name,
-                is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                $item->goldTypeNameForHistory(),
+                null,
             ) === $label);
             $totalWeight = $typeItems->sum(function ($item) use ($label): float {
                 $weight = $label === 'Goldbar'
@@ -65,7 +65,7 @@
         <section class="buyback-transaction-summary" aria-label="Informasi transaksi">
             <div>
                 <span>Channel</span>
-                <strong>{{ $transaction->channel?->channel_name ?? '—' }}</strong>
+                <strong>{{ $transaction->channelNameForHistory() ?? '—' }}</strong>
             </div>
             <div>
                 <span>Tanggal penerimaan</span>
@@ -92,7 +92,7 @@
             </div>
             <div>
                 <span>Departemen</span>
-                <strong>{{ $transaction->creator?->department?->department_name ?? '—' }}</strong>
+                <strong>{{ $transaction->departmentNameForHistory() ?? '—' }}</strong>
             </div>
             <div>
                 <span>Jumlah barang</span>
@@ -141,7 +141,7 @@
                                         : null;
                                     $isWeightDifferenceAboveTolerance = $weightDifference !== null
                                         && $weightDifference > \App\Filament\Widgets\WeightDiscrepancies::TOLERANCE_GRAMS;
-                                    $displayIdentificationCode = mb_strtolower(trim($item->goldType?->type_name ?? '')) === 'kilobar'
+                                    $displayIdentificationCode = mb_strtolower(trim($item->goldTypeNameForHistory() ?? '')) === 'kilobar'
                                         && filled($item->ema_code_snapshot)
                                         ? $item->ema_code_snapshot
                                         : ($item->identification_code ?: '—');
@@ -162,8 +162,8 @@
                                     <td>
                                         <div class="buyback-detail-stacked">
                                             <span>{{ \App\Models\BuybackTransaction::goldTypeLabel(
-                                                $item->goldType?->type_name,
-                                                is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                                                $item->goldTypeNameForHistory(),
+                                                null,
                                             ) ?? '—' }}</span>
                                             <small>{{ $item->inspection?->inspected_at ? \Illuminate\Support\Carbon::parse($item->inspection->inspected_at)->format('d M Y H.i') : '—' }}</small>
                                         </div>
@@ -254,7 +254,7 @@
                                             —
                                         @endif
                                     </td>
-                                    <td><span class="buyback-detail-recommendation">{{ $this->recommendationTextForScore($item->inspection?->recommendation_score) ?? '-' }}</span></td>
+                                    <td><span class="buyback-detail-recommendation">{{ $this->recommendationTextForInspection($item->inspection) ?? '-' }}</span></td>
                                 </tr>
                             @endforeach
                         </tbody>

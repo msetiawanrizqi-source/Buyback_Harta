@@ -121,6 +121,8 @@ class GoldTypeResource extends Resource
                 fn (Builder $query): Builder => $query->withCount([
                     'products',
                     'buybackItems',
+                    'buybackTransactions',
+                    'transactionTargets',
                     'inspectionChecklists',
                 ])
             )
@@ -143,6 +145,15 @@ class GoldTypeResource extends Resource
                 TextColumn::make('status')
                     ->label('Status')
                     ->badge(),
+                TextColumn::make('usage_status')
+                    ->label('Penggunaan data')
+                    ->state(fn (GoldType $record): string => (
+                        (int) $record->products_count > 0
+                        || (int) $record->buyback_items_count > 0
+                        || (int) $record->buyback_transactions_count > 0
+                        || (int) $record->transaction_targets_count > 0
+                        || (int) $record->inspection_checklists_count > 0
+                    ) ? 'Sudah digunakan; tidak dapat dihapus.' : 'Belum digunakan'),
             ])
             ->filters([
                 SelectFilter::make('status')
@@ -154,9 +165,13 @@ class GoldTypeResource extends Resource
             ->actions([
                 EditAction::make(),
                 DeleteAction::make()
-                    ->visible(fn (GoldType $record): bool => (int) $record->products_count === 0
+                    ->visible(fn (GoldType $record): bool => (
+                        (int) $record->products_count === 0
                         && (int) $record->buyback_items_count === 0
-                        && (int) $record->inspection_checklists_count === 0),
+                        && (int) $record->buyback_transactions_count === 0
+                        && (int) $record->transaction_targets_count === 0
+                        && (int) $record->inspection_checklists_count === 0
+                    )),
             ]);
     }
 

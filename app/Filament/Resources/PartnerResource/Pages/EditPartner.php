@@ -16,6 +16,9 @@ class EditPartner extends EditRecord
     {
         return [
             Actions\DeleteAction::make()
+                ->visible(fn (ChannelDepartment $record): bool => PartnerResource::canDeleteDepartmentChannels(
+                    (int) $record->department_id,
+                ))
                 ->action(fn (ChannelDepartment $record) => PartnerResource::deleteDepartmentChannels($record->department_id))
                 ->successRedirectUrl(PartnerResource::getUrl('index')),
         ];

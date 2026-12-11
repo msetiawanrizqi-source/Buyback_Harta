@@ -52,7 +52,7 @@
                 </div>
                 <div>
                     <dt>Channel</dt>
-                    <dd>{{ $this->transaction->channel?->channel_name ?? '—' }}</dd>
+                    <dd>{{ $this->transaction->channelNameForHistory() ?? '—' }}</dd>
                 </div>
                 <div>
                     <dt>Jumlah barang</dt>
@@ -68,8 +68,8 @@
                 'Goldbar',
             ])->map(function (string $label): array {
                 $items = $this->items->filter(fn ($item): bool => \App\Models\BuybackTransaction::goldTypeLabel(
-                    $item->goldType?->type_name,
-                    is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                    $item->goldTypeNameForHistory(),
+                    null,
                 ) === $label);
                 $totalWeight = $items->sum(function ($item) use ($label): float {
                     $weight = $label === 'Goldbar'
@@ -127,7 +127,7 @@
                 <tbody>
                     @forelse ($this->filteredItems as $index => $item)
                         @php
-                            $isKilobar = mb_strtolower(trim($item->goldType?->type_name ?? '')) === 'kilobar';
+                            $isKilobar = mb_strtolower(trim($item->goldTypeNameForHistory() ?? '')) === 'kilobar';
                             $measuredWeight = $item->inspection?->details
                                 ->firstWhere('checklist_name_snapshot', 'Berat Emas')?->manual_value;
                             $weight = $isKilobar ? $measuredWeight : $item->weight_snapshot;
@@ -140,8 +140,8 @@
                                     : ($item->production_code_snapshot ?: $item->identification_code) }}
                             </td>
                             <td>{{ \App\Models\BuybackTransaction::goldTypeLabel(
-                                $item->goldType?->type_name,
-                                is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                                $item->goldTypeNameForHistory(),
+                                null,
                             ) ?? '—' }}</td>
                             <td>{{ $weight !== null ? rtrim(rtrim(number_format((float) $weight, 3, ',', '.'), '0'), ',').' g' : '—' }}</td>
                             <td>{{ $measuredWeight !== null ? rtrim(rtrim(number_format((float) $measuredWeight, 3, ',', '.'), '0'), ',').' g' : '—' }}</td>

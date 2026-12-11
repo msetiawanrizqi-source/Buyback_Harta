@@ -6,6 +6,7 @@ use App\Filament\Pages\BuybackTransactionDetails;
 use App\Models\BuybackTransaction;
 use App\Models\User;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Select;
 use Filament\Tables\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -67,13 +68,13 @@ class RecentBuybackTransactions extends BaseWidget
                     ->label('Nomor Transaksi')
                     ->placeholder('Belum dibuat')
                     ->searchable(),
-                TextColumn::make('department_name')
+                TextColumn::make('department_name_snapshot')
                     ->label('Departemen')
-                    ->state(fn (BuybackTransaction $record): ?string => $record->department?->department_name
-                        ?? $record->creator?->department?->department_name)
+                    ->state(fn (BuybackTransaction $record): ?string => $record->departmentNameForHistory())
                     ->placeholder('-'),
-                TextColumn::make('channel.channel_name')
+                TextColumn::make('channel_name_snapshot')
                     ->label('Channel')
+                    ->state(fn (BuybackTransaction $record): ?string => $record->channelNameForHistory())
                     ->placeholder('-')
                     ->searchable(),
                 TextColumn::make('creator.full_name')
@@ -133,11 +134,22 @@ class RecentBuybackTransactions extends BaseWidget
                 SelectFilter::make('department_id')
                     ->label('Departemen')
                     ->options(fn (): array => $this->recentTransactionDepartmentOptions())
+                    ->modifyFormFieldUsing(fn (Select $field): Select => $field
+                        ->options(fn (): array => $this->recentTransactionDepartmentOptions())
+                        ->live()
+                        ->afterStateUpdated(function (): void {
+                            $this->tableFilters['channel_id'] = ['value' => null];
+                            $this->tableFilters['created_by'] = ['value' => null];
+                        }))
                     ->query(function (Builder $query, array $data): Builder {
                         $departmentId = $data['value'] ?? null;
 
                         if (blank($departmentId)) {
                             return $query;
+                        }
+
+                        if (! array_key_exists((int) $departmentId, $this->recentTransactionDepartmentOptions())) {
+                            return $query->whereKey([]);
                         }
 
                         return $query->where(function (Builder $query) use ($departmentId): void {
@@ -155,6 +167,12 @@ class RecentBuybackTransactions extends BaseWidget
                 SelectFilter::make('channel_id')
                     ->label('Channel')
                     ->options(fn (): array => $this->recentTransactionChannelOptions())
+                    ->modifyFormFieldUsing(fn (Select $field): Select => $field
+                        ->options(fn (): array => $this->recentTransactionChannelOptions())
+                        ->live()
+                        ->afterStateUpdated(function (): void {
+                            $this->tableFilters['created_by'] = ['value' => null];
+                        }))
                     ->query(function (Builder $query, array $data): Builder {
                         $channelId = $data['value'] ?? null;
 
@@ -172,6 +190,13 @@ class RecentBuybackTransactions extends BaseWidget
                     ->label('Pelaksana')
                     ->options(fn (): array => $this->recentTransactionPerformerOptions())
                     ->searchable()
+                    ->preload()
+                    ->getSearchResultsUsing(fn (?string $search): array => $this->searchRecentTransactionOptions(
+                        $this->recentTransactionPerformerOptions(),
+                        $search,
+                    ))
+                    ->modifyFormFieldUsing(fn (Select $field): Select => $field
+                        ->options(fn (): array => $this->recentTransactionPerformerOptions()))
                     ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null)
                         ? $query
                         : $query->where('created_by', $data['value'])),
@@ -246,17 +271,18 @@ class RecentBuybackTransactions extends BaseWidget
         $departmentOptions = $this->recentTransactionDepartmentOptions();
         $selectedDepartmentId = $this->getTableFilterState('department_id')['value'] ?? null;
 
-        if (filled($selectedDepartmentId)) {
-            if (! array_key_exists((int) $selectedDepartmentId, $departmentOptions)) {
-                return [];
-            }
-
-            $departmentOptions = array_intersect_key(
-                $departmentOptions,
-                [(int) $selectedDepartmentId => true],
-            );
+        if (blank($selectedDepartmentId)) {
+            $selectedDepartmentId = $this->dashboardDepartmentFilterId();
         }
 
+        if (
+            blank($selectedDepartmentId)
+            || ! array_key_exists((int) $selectedDepartmentId, $departmentOptions)
+        ) {
+            return [];
+        }
+
+        $departmentOptions = array_intersect_key($departmentOptions, [(int) $selectedDepartmentId => true]);
         $options = [];
 
         foreach (array_keys($departmentOptions) as $departmentId) {
@@ -281,19 +307,28 @@ class RecentBuybackTransactions extends BaseWidget
         $transactions = $this->scopeDashboardQueryToChannel($transactions, null);
         $departmentId = $this->getTableFilterState('department_id')['value'] ?? null;
 
-        if (filled($departmentId)) {
-            $transactions->where(function (Builder $query) use ($departmentId): void {
-                $query->where('department_id', $departmentId)
-                    ->orWhere(function (Builder $query) use ($departmentId): void {
-                        $query->whereNull('department_id')
-                            ->whereHas(
-                                'creator',
-                                fn (Builder $query): Builder => $query
-                                    ->where('department_id', $departmentId),
-                            );
-                    });
-            });
+        if (blank($departmentId)) {
+            $departmentId = $this->dashboardDepartmentFilterId();
         }
+
+        if (
+            blank($departmentId)
+            || ! array_key_exists((int) $departmentId, $this->recentTransactionDepartmentOptions())
+        ) {
+            return [];
+        }
+
+        $transactions->where(function (Builder $query) use ($departmentId): void {
+            $query->where('department_id', $departmentId)
+                ->orWhere(function (Builder $query) use ($departmentId): void {
+                    $query->whereNull('department_id')
+                        ->whereHas(
+                            'creator',
+                            fn (Builder $query): Builder => $query
+                                ->where('department_id', $departmentId),
+                        );
+                });
+        });
 
         $channelId = $this->getTableFilterState('channel_id')['value'] ?? null;
 
@@ -305,14 +340,43 @@ class RecentBuybackTransactions extends BaseWidget
             $transactions->where('channel_id', $channelId);
         }
 
-        if ($this->getTableFilterState('stale')['isActive'] ?? false) {
+        $isStaleActive = $this->getTableFilterState('stale')['isActive'] ?? false;
+
+        if ($isStaleActive) {
             $transactions->stale();
         }
 
-        return User::query()
-            ->whereIn('user_id', $transactions->select('created_by')->distinct())
+        $performers = User::query();
+        $hasChannelFilter = filled($channelId) || filled($this->filters['channel_id'] ?? null);
+
+        if ($hasChannelFilter || $isStaleActive) {
+            $performers->whereIn('user_id', $transactions->select('created_by')->distinct());
+        } else {
+            $performers->where(function (Builder $query) use ($departmentId, $transactions): void {
+                $query->where('department_id', $departmentId)
+                    ->orWhereIn('user_id', $transactions->select('created_by')->distinct());
+            });
+        }
+
+        return $performers
             ->orderBy('full_name')
             ->pluck('full_name', 'user_id')
             ->all();
+    }
+
+    /**
+     * @param  array<int, string>  $options
+     * @return array<int, string>
+     */
+    private function searchRecentTransactionOptions(array $options, ?string $search): array
+    {
+        if (blank($search)) {
+            return $options;
+        }
+
+        return array_filter(
+            $options,
+            fn (string $label): bool => str_contains(mb_strtolower($label), mb_strtolower($search)),
+        );
     }
 }

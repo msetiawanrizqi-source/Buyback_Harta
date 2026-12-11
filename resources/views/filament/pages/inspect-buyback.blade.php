@@ -3,8 +3,8 @@
         $mintedItems = $this->transactionItems->filter(
             fn ($item): bool => in_array(
                 \App\Models\BuybackTransaction::goldTypeLabel(
-                    $item->goldType?->type_name,
-                    is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                    $item->goldTypeNameForHistory(),
+                    null,
                 ),
                 ['Micro Goldbar', 'Small Goldbar'],
                 true,
@@ -23,8 +23,8 @@
             $item->inspection?->result_status,
         ))->sortBy(fn ($item): array => [
             \App\Models\BuybackTransaction::goldTypeLabel(
-                $item->goldType?->type_name,
-                is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                $item->goldTypeNameForHistory(),
+                null,
             ) === 'Micro Goldbar' ? 0 : 1,
             is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : PHP_FLOAT_MAX,
             $item->getKey(),
@@ -32,8 +32,8 @@
         $mintedItemCount = $this->transactionItems->filter(
             fn ($item): bool => in_array(
                 \App\Models\BuybackTransaction::goldTypeLabel(
-                    $item->goldType?->type_name,
-                    is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                    $item->goldTypeNameForHistory(),
+                    null,
                 ),
                 ['Micro Goldbar', 'Small Goldbar'],
                 true,
@@ -41,8 +41,8 @@
         )->count();
         $kilobarItems = $this->transactionItems->filter(
             fn ($item): bool => \App\Models\BuybackTransaction::goldTypeLabel(
-                $item->goldType?->type_name,
-                is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                $item->goldTypeNameForHistory(),
+                null,
             ) === 'Goldbar',
         )->values();
         $kilobarItemCount = $kilobarItems->count();
@@ -79,7 +79,7 @@
             );
         });
         $kilobarTargetCount = $this->transaction->itemTypeTargets
-            ->filter(fn ($target): bool => mb_strtolower(trim($target->goldType?->type_name ?? '')) === 'kilobar')
+            ->filter(fn ($target): bool => mb_strtolower(trim($target->goldTypeNameForHistory() ?? '')) === 'kilobar')
             ->sum('quantity');
         $hasKilobarFilter = trim($this->kilobarSearch) !== '' || $this->kilobarStatusFilter !== 'all';
         $pendingKilobarSlotCount = $this->kilobarStatusFilter === 'pending'
@@ -126,7 +126,7 @@
     <div class="qc-page">
         <div class="qc-page-heading">
             <div>
-                <p>{{ $this->transaction->transaction_number }} · {{ $this->transaction->channel?->channel_name ?? '—' }}</p>
+                <p>{{ $this->transaction->transaction_number }} · {{ $this->transaction->channelNameForHistory() ?? '—' }}</p>
             </div>
             <div class="qc-page-actions">
                 <x-filament::button
@@ -390,8 +390,8 @@
                     </h2>
                     <p>
                         {{ $this->creatingKilobarItem ? 'Goldbar · Masukkan kode EMA dan hasil pemeriksaan.' : (\App\Models\BuybackTransaction::goldTypeLabel(
-                            $modalItem?->goldType?->type_name,
-                            is_numeric($modalItem?->weight_snapshot) ? (float) $modalItem->weight_snapshot : null,
+                            $modalItem?->goldTypeNameForHistory(),
+                            null,
                         ) ?? 'Emas') }}
                         @if ($modalItem?->weight_snapshot !== null)
                             · {{ rtrim(rtrim(number_format((float) $modalItem->weight_snapshot, 3, ',', '.'), '0'), ',') }} gram
@@ -473,8 +473,8 @@
                                         <div>
                                             <span>Jenis Produk</span>
                                             <strong>{{ \App\Models\BuybackTransaction::goldTypeLabel(
-                                                $modalItem->goldType?->type_name,
-                                                is_numeric($modalItem->weight_snapshot) ? (float) $modalItem->weight_snapshot : null,
+                                                $modalItem->goldTypeNameForHistory(),
+                                                null,
                                             ) ?? '—' }}</strong>
                                         </div>
                                     @endunless

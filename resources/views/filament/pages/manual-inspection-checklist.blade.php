@@ -26,10 +26,10 @@
         @if ($goldTypes->isEmpty())
             <x-filament::section icon="heroicon-o-tag" icon-color="warning">
                 <x-slot name="heading">
-                    Belum ada jenis emas aktif
+                    Belum ada jenis emas
                 </x-slot>
                 <x-slot name="description">
-                    Tambahkan jenis emas aktif terlebih dahulu sebelum membuat checklist QC.
+                    Tambahkan jenis emas terlebih dahulu sebelum mengelola checklist QC.
                 </x-slot>
             </x-filament::section>
         @else
@@ -50,14 +50,21 @@
                                 wire:model.live="selectedGoldTypeId"
                             >
                                 @foreach ($goldTypes as $goldType)
-                                    <option value="{{ $goldType->getKey() }}">{{ \App\Models\BuybackTransaction::goldTypeLabel($goldType->type_name, null) }}</option>
+                                    <option value="{{ $goldType->getKey() }}">
+                                        {{ \App\Models\BuybackTransaction::goldTypeLabel($goldType->type_name, null) }}
+                                        {{ $goldType->status === 'active' ? '(Aktif)' : '(Nonaktif)' }}
+                                    </option>
                                 @endforeach
                             </x-filament::input.select>
                         </x-filament::input.wrapper>
+                        @error('selectedGoldTypeId')
+                            <p class="manual-checklist-field-error">{{ $message }}</p>
+                        @enderror
                     </div>
 
                     <x-filament::button
                         type="button"
+                        :disabled="$goldTypes->firstWhere('gold_type_id', $this->selectedGoldTypeId)?->status !== 'active'"
                         wire:click="startCreating"
                         icon="heroicon-m-plus"
                     >
@@ -388,6 +395,9 @@
                                     @if ($checklist->input_type !== 'number')
                                         <small>{{ $checklist->input_type === 'select' ? 'Kuesioner' : 'Kondisi' }}</small>
                                     @endif
+                                    @if ($checklist->inspection_details_count > 0)
+                                        <small>Sudah digunakan pada hasil pemeriksaan; tidak dapat dihapus.</small>
+                                    @endif
                                 </th>
                                 @foreach ($matrixColumns as $column)
                                     @php
@@ -429,6 +439,18 @@
                                         >
                                             Nonaktifkan
                                         </x-filament::button>
+                                        @if ($checklist->inspection_details_count === 0)
+                                            <x-filament::button
+                                                type="button"
+                                                color="danger"
+                                                outlined
+                                                size="sm"
+                                                icon="heroicon-m-trash"
+                                                x-on:click="confirmChecklistDelete($wire, {{ $checklistId }})"
+                                            >
+                                                Hapus
+                                            </x-filament::button>
+                                        @endif
                                     </div>
                                 </td>
                             </tr>
@@ -478,9 +500,24 @@
                                     @if ($checklist->description)
                                         <p class="manual-checklist-row-description">{{ $checklist->description }}</p>
                                     @endif
+                                    @if ($checklist->inspection_details_count > 0)
+                                        <p class="manual-checklist-row-description">
+                                            Sudah digunakan pada hasil pemeriksaan; tidak dapat dihapus.
+                                        </p>
+                                    @endif
                                 </div>
 
                                 <div class="manual-checklist-row-actions">
+                                    <x-filament::button
+                                        type="button"
+                                        color="gray"
+                                        outlined
+                                        size="sm"
+                                        icon="heroicon-m-pencil-square"
+                                        wire:click="editChecklist({{ $checklist->getKey() }})"
+                                    >
+                                        Edit
+                                    </x-filament::button>
                                     <x-filament::button
                                         type="button"
                                         color="gray"
@@ -491,6 +528,18 @@
                                     >
                                         Aktifkan kembali
                                     </x-filament::button>
+                                    @if ($checklist->inspection_details_count === 0)
+                                        <x-filament::button
+                                            type="button"
+                                            color="danger"
+                                            outlined
+                                            size="sm"
+                                            icon="heroicon-m-trash"
+                                            x-on:click="confirmChecklistDelete($wire, {{ $checklist->getKey() }})"
+                                        >
+                                            Hapus
+                                        </x-filament::button>
+                                    @endif
                                 </div>
                             </article>
                         @endforeach

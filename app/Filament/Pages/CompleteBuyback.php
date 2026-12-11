@@ -74,7 +74,7 @@ class CompleteBuyback extends Page
     {
         return $this->items
             ->filter(function (BuybackItem $item): bool {
-                $isKilobar = mb_strtolower(trim($item->goldType?->type_name ?? '')) === 'kilobar';
+                $isKilobar = mb_strtolower(trim($item->goldTypeNameForHistory() ?? '')) === 'kilobar';
                 $itemCode = $isKilobar
                     ? $item->ema_code_snapshot
                     : ($item->production_code_snapshot ?: $item->identification_code);
@@ -87,7 +87,7 @@ class CompleteBuyback extends Page
 
                 return $this->matchesSearch($this->itemSearch, [
                     $itemCode,
-                    $item->goldType?->type_name,
+                    $item->goldTypeNameForHistory(),
                     $statusLabel,
                     $item->weight_snapshot,
                     $item->inspection?->details
@@ -147,14 +147,12 @@ class CompleteBuyback extends Page
                 return;
             }
 
-            $items = $transaction->items()
-                ->with('goldType')
-                ->get();
+            $items = $transaction->items()->get();
 
             if (
                 $items->isNotEmpty()
                 && $items->every(fn (BuybackItem $item): bool => mb_strtolower(
-                    trim($item->goldType?->type_name ?? ''),
+                    trim($item->goldTypeNameForHistory() ?? ''),
                 ) === 'kilobar')
             ) {
                 $transaction->update(['transaction_status' => 'in_progress']);

@@ -66,7 +66,10 @@ class ChannelResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->withCount('buybackTransactions'))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->withCount([
+                'buybackTransactions',
+                'departmentMappings',
+            ]))
             ->columns([
                 TextColumn::make('channel_name')
                     ->label('Nama channel')
@@ -82,6 +85,12 @@ class ChannelResource extends Resource
                 TextColumn::make('status')
                     ->label('Status')
                     ->badge(),
+                TextColumn::make('usage_status')
+                    ->label('Penggunaan data')
+                    ->state(fn (Channel $record): string => (
+                        (int) $record->buyback_transactions_count > 0
+                        || (int) $record->department_mappings_count > 0
+                    ) ? 'Sudah digunakan; tidak dapat dihapus.' : 'Belum digunakan'),
             ])
             ->filters([
                 SelectFilter::make('status')
@@ -94,7 +103,8 @@ class ChannelResource extends Resource
                 ViewAction::make(),
                 EditAction::make(),
                 DeleteAction::make()
-                    ->visible(fn (Channel $record): bool => (int) $record->buyback_transactions_count === 0),
+                    ->visible(fn (Channel $record): bool => (int) $record->buyback_transactions_count === 0
+                        && (int) $record->department_mappings_count === 0),
             ]);
     }
 

@@ -69,11 +69,11 @@ class BuybackItemResource extends Resource
                     ->sortable(),
                 TextColumn::make('department_name')
                     ->label('Departemen')
-                    ->state(fn (BuybackTransaction $record): ?string => $record->department?->department_name
-                        ?? $record->creator?->department?->department_name)
+                    ->state(fn (BuybackTransaction $record): ?string => $record->departmentNameForHistory())
                     ->placeholder('—')
                     ->visible(fn (): bool => static::isBuybackTransactionAdministrator()),
-                TextColumn::make('channel.channel_name')
+                TextColumn::make('channel_name_snapshot')
+                    ->state(fn (BuybackTransaction $record): ?string => $record->channelNameForHistory())
                     ->label('Channel')
                     ->sortable(),
                 TextColumn::make('creator.full_name')

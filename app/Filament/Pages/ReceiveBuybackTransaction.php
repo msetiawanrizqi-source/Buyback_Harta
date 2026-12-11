@@ -147,24 +147,19 @@ class ReceiveBuybackTransaction extends Page implements HasForms
     {
         $goldTypes = GoldType::query()
             ->where('status', 'active')
-            ->whereRaw('LOWER(TRIM(type_name)) IN (?, ?, ?)', ['micro minted', 'minted', 'kilobar'])
-            ->get(['gold_type_id', 'type_name', 'minimum_weight', 'maximum_weight'])
-            ->keyBy(fn (GoldType $goldType): string => mb_strtolower(trim($goldType->type_name)));
+            ->orderBy('gold_type_id')
+            ->get(['gold_type_id', 'type_name', 'minimum_weight', 'maximum_weight']);
         $options = [];
 
-        foreach (['micro minted', 'minted', 'kilobar'] as $name) {
-            $goldType = $goldTypes->get($name);
+        foreach ($goldTypes as $goldType) {
+            $label = BuybackTransaction::goldTypeLabel($goldType->type_name, null)
+                ?? $goldType->type_name;
+            $weightRange = is_numeric($goldType->minimum_weight) && is_numeric($goldType->maximum_weight)
+                ? ' ('.rtrim(rtrim(number_format((float) $goldType->minimum_weight, 3, '.', ','), '0'), '.')
+                    .'–'.rtrim(rtrim(number_format((float) $goldType->maximum_weight, 3, '.', ','), '0'), '.').' gr)'
+                : '';
 
-            if ($goldType !== null) {
-                $label = BuybackTransaction::goldTypeLabel($goldType->type_name, null)
-                    ?? $goldType->type_name;
-                $weightRange = is_numeric($goldType->minimum_weight) && is_numeric($goldType->maximum_weight)
-                    ? ' ('.rtrim(rtrim(number_format((float) $goldType->minimum_weight, 3, '.', ','), '0'), '.')
-                        .'–'.rtrim(rtrim(number_format((float) $goldType->maximum_weight, 3, '.', ','), '0'), '.').' gr)'
-                    : '';
-
-                $options[$goldType->gold_type_id] = $label.$weightRange;
-            }
+            $options[$goldType->gold_type_id] = $label.$weightRange;
         }
 
         return $options;
@@ -344,26 +339,41 @@ class ReceiveBuybackTransaction extends Page implements HasForms
             $activeDepartment = Department::query()
                 ->whereKey($departmentId)
                 ->where('status', 'active')
-                ->exists();
+                ->lockForUpdate()
+                ->first(['department_id', 'department_name']);
 
-            if (! $activeDepartment) {
+            if ($activeDepartment === null) {
                 throw ValidationException::withMessages([
                     'data.department_id' => 'Departemen tidak aktif atau tidak tersedia.',
                 ]);
             }
 
-            $channelIsAssigned = Channel::query()
+            $channel = Channel::query()
                 ->whereKey((int) $data['channel_id'])
                 ->where('status', 'active')
                 ->whereHas('departments', fn (Builder $query): Builder => $query
                     ->where('departments.department_id', $departmentId)
                     ->where('departments.status', 'active')
                     ->where('channel_department.status', 'active'))
-                ->exists();
+                ->lockForUpdate()
+                ->first(['channel_id', 'channel_name']);
 
-            if (! $channelIsAssigned) {
+            if ($channel === null) {
                 throw ValidationException::withMessages([
                     'data.channel_id' => 'Channel tidak aktif atau tidak ditugaskan ke departemen yang dipilih.',
+                ]);
+            }
+
+            $activeGoldTypes = GoldType::query()
+                ->whereIn('gold_type_id', array_keys($targetsByGoldType))
+                ->where('status', 'active')
+                ->lockForUpdate()
+                ->get(['gold_type_id', 'type_name', 'minimum_weight', 'maximum_weight'])
+                ->keyBy('gold_type_id');
+
+            if ($activeGoldTypes->count() !== count($targetsByGoldType)) {
+                throw ValidationException::withMessages([
+                    'data.item_type_targets' => 'Jenis emas tidak aktif atau tidak tersedia. Perbarui pilihan sebelum menyimpan.',
                 ]);
             }
 
@@ -380,6 +390,8 @@ class ReceiveBuybackTransaction extends Page implements HasForms
             $transaction = BuybackTransaction::query()->create([
                 'channel_id' => $data['channel_id'],
                 'department_id' => $departmentId,
+                'channel_name_snapshot' => $channel->channel_name,
+                'department_name_snapshot' => $activeDepartment->department_name,
                 'created_by' => auth()->id(),
                 'received_date' => $data['received_date'],
                 'letter_number' => $data['letter_number'],
@@ -388,9 +400,14 @@ class ReceiveBuybackTransaction extends Page implements HasForms
             ]);
 
             foreach ($targetsByGoldType as $goldTypeId => $quantity) {
+                $goldType = $activeGoldTypes->get($goldTypeId);
+
                 $transaction->itemTypeTargets()->create([
                     'gold_type_id' => $goldTypeId,
                     'quantity' => $quantity,
+                    'gold_type_name_snapshot' => $goldType->type_name,
+                    'minimum_weight_snapshot' => $goldType->minimum_weight,
+                    'maximum_weight_snapshot' => $goldType->maximum_weight,
                 ]);
             }
 

@@ -271,8 +271,8 @@ class VerifyBuyback extends Page
         $item->load('goldType');
         $this->barcodeWasRecognized = true;
         $typeLabel = BuybackTransaction::goldTypeLabel(
-            $item->goldType?->type_name,
-            is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+            $item->goldTypeNameForHistory(),
+            null,
         ) ?? 'Jenis belum ditentukan';
         $this->scanStatus = "Barcode {$barcode} dikenali — {$typeLabel}.";
         $this->barcodeInput = '';

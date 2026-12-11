@@ -60,8 +60,9 @@ class WeightDiscrepancies extends BaseWidget
                 TextColumn::make('transaction.transaction_number')
                     ->label('Nomor Transaksi')
                     ->searchable(),
-                TextColumn::make('transaction.channel.channel_name')
+                TextColumn::make('transaction.channel_name_snapshot')
                     ->label('Channel')
+                    ->state(fn (BuybackItem $record): ?string => $record->transaction?->channelNameForHistory())
                     ->placeholder('-'),
                 TextColumn::make('production_code_snapshot')
                     ->label('Kode Barang')
@@ -72,11 +73,11 @@ class WeightDiscrepancies extends BaseWidget
                             ->where('production_code_snapshot', 'like', "%{$search}%")
                             ->orWhere('ema_code_snapshot', 'like', "%{$search}%")
                             ->orWhere('identification_code', 'like', "%{$search}%"))),
-                TextColumn::make('goldType.type_name')
+                TextColumn::make('gold_type_name_snapshot')
                     ->label('Jenis Emas')
                     ->formatStateUsing(fn (?string $state, BuybackItem $record): string => BuybackTransaction::goldTypeLabel(
-                        $state,
-                        is_numeric($record->weight_snapshot) ? (float) $record->weight_snapshot : null,
+                        $record->goldTypeNameForHistory(),
+                        null,
                     ) ?? '—'),
                 TextColumn::make('weight_snapshot')
                     ->label('Berat QR')

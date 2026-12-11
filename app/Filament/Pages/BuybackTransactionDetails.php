@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Models\BuybackTransaction;
+use App\Models\Inspection;
 use App\Models\InspectionDetail;
 use App\Models\InspectionRecommendation;
 use Filament\Pages\Page;
@@ -78,6 +79,21 @@ class BuybackTransactionDetails extends Page
             ->first(fn (InspectionRecommendation $recommendation): bool => (float) $recommendation->minimum_score <= $score
                 && (float) $recommendation->maximum_score >= $score)
             ?->recommendation_text;
+    }
+
+    public function recommendationTextForInspection(?Inspection $inspection): ?string
+    {
+        if ($inspection === null) {
+            return null;
+        }
+
+        if ($inspection->recommendation_text_snapshot !== null) {
+            return $inspection->recommendation_text_snapshot !== ''
+                ? $inspection->recommendation_text_snapshot
+                : null;
+        }
+
+        return $this->recommendationTextForScore($inspection->recommendation_score);
     }
 
     public function transactionStatusLabel(?string $status): string

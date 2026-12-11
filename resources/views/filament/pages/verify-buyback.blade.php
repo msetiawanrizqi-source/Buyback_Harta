@@ -243,8 +243,8 @@
                             <strong>{{ $item->identification_code }}</strong>
                             <small>
                                 {{ \App\Models\BuybackTransaction::goldTypeLabel(
-                                    $item->goldType?->type_name,
-                                    is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : null,
+                                    $item->goldTypeNameForHistory(),
+                                    null,
                                 ) ?? 'Jenis belum ditentukan' }}
                                 @if ($item->weight_snapshot !== null)
                                     · {{ rtrim(rtrim(number_format((float) $item->weight_snapshot, 3, ',', '.'), '0'), ',') }} g
@@ -276,7 +276,7 @@
     <section class="buyback-receipt-summary">
         <h2>Informasi penerimaan</h2>
         <dl>
-            <div><dt>Channel</dt><dd>{{ $this->transaction->channel->channel_name }}</dd></div>
+            <div><dt>Channel</dt><dd>{{ $this->transaction->channelNameForHistory() ?? '—' }}</dd></div>
             <div><dt>Tanggal</dt><dd>{{ \Illuminate\Support\Carbon::parse($this->transaction->received_date)->translatedFormat('d M Y') }}</dd></div>
             <div><dt>Surat</dt><dd>{{ $this->transaction->letter_number }}</dd></div>
             <div>
@@ -284,7 +284,7 @@
                 <dd>
                     @php
                         $displayTargets = $this->transaction->itemTypeTargets->sortBy(
-                            fn ($target): int => match (mb_strtolower(trim($target->goldType?->type_name ?? ''))) {
+                            fn ($target): int => match (mb_strtolower(trim($target->goldTypeNameForHistory() ?? ''))) {
                                 'micro minted' => 0,
                                 'minted' => 1,
                                 'kilobar' => 2,
@@ -294,12 +294,12 @@
                     @endphp
                     @forelse ($displayTargets as $target)
                         {{ \App\Models\BuybackTransaction::goldTypeLabel(
-                            $target->goldType?->type_name,
+                            $target->goldTypeNameForHistory(),
                             null,
                         ) ?? 'Jenis tidak diketahui' }}: {{ $target->quantity }}@unless ($loop->last), @endunless
                     @empty
                         {{ \App\Models\BuybackTransaction::goldTypeLabel(
-                            $this->transaction->goldType?->type_name,
+                            $this->transaction->goldTypeNameForHistory(),
                             null,
                         ) ?? 'Belum ditentukan' }}
                     @endforelse

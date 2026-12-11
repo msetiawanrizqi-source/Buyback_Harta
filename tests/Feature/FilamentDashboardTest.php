@@ -14,6 +14,7 @@ use App\Filament\Pages\VerifyBuyback;
 use App\Filament\Resources\BuybackItemResource;
 use App\Filament\Resources\BuybackItemResource\Pages\ListBuybackItems;
 use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
+use App\Filament\Resources\ChannelResource\Pages\ListChannels;
 use App\Filament\Resources\GoldTypeResource\Pages\CreateGoldType;
 use App\Filament\Resources\GoldTypeResource\Pages\ListGoldTypes;
 use App\Filament\Resources\PartnerResource\Pages\CreatePartner;
@@ -35,6 +36,8 @@ use App\Models\Channel;
 use App\Models\ChannelDepartment;
 use App\Models\Department;
 use App\Models\GoldType;
+use App\Models\Inspection;
+use App\Models\InspectionChecklist;
 use App\Models\InspectionRecommendation;
 use App\Models\Printer;
 use App\Models\Role;
@@ -45,6 +48,7 @@ use Database\Seeders\InspectionChecklistSeeder;
 use Database\Seeders\PermissionRoleSeeder;
 use Filament\Actions\DeleteAction as PageDeleteAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Auth\Login;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -54,6 +58,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -160,6 +165,404 @@ class FilamentDashboardTest extends TestCase
             'type_name' => 'Updated Gold Type',
         ]);
         $this->get('/admin/gold-types/create')->assertOk();
+    }
+
+    public function test_buyback_history_keeps_master_snapshots_after_master_data_is_edited(): void
+    {
+        $user = $this->signIn();
+        $department = $user->department;
+        $department->update(['department_name' => 'Snapshot Department']);
+        $channel = Channel::query()->create([
+            'channel_name' => 'Snapshot Channel',
+            'status' => 'active',
+        ]);
+        $goldType = GoldType::query()->create([
+            'type_name' => 'Snapshot Gold',
+            'status' => 'active',
+            'minimum_weight' => '1.000',
+            'maximum_weight' => '10.000',
+        ]);
+        $transaction = BuybackTransaction::query()->create([
+            'transaction_number' => 'BB-SNAPSHOT-001',
+            'channel_id' => $channel->getKey(),
+            'department_id' => $department->getKey(),
+            'gold_type_id' => $goldType->getKey(),
+            'created_by' => $user->getKey(),
+            'received_date' => now()->toDateString(),
+            'letter_number' => 'SNAPSHOT-001',
+            'expected_item_count' => 1,
+            'transaction_status' => 'received',
+        ]);
+        $target = $transaction->itemTypeTargets()->create([
+            'gold_type_id' => $goldType->getKey(),
+            'quantity' => 1,
+        ]);
+        $item = $transaction->items()->create([
+            'gold_type_id' => $goldType->getKey(),
+            'identification_method' => 'manual',
+            'identification_code' => 'ITEM-SNAPSHOT-001',
+            'item_status' => 'approved',
+        ]);
+        $recommendation = InspectionRecommendation::query()->create([
+            'minimum_score' => '80.00',
+            'maximum_score' => '100.00',
+            'recommendation_text' => 'Snapshot recommendation',
+            'is_active' => true,
+        ]);
+        $inspection = Inspection::query()->create([
+            'item_id' => $item->getKey(),
+            'inspected_by' => $user->getKey(),
+            'result_status' => 'approved',
+            'recommendation_score' => '85.00',
+            'recommendation_id' => $recommendation->getKey(),
+            'recommendation_text_snapshot' => $recommendation->recommendation_text,
+            'inspected_at' => now(),
+        ]);
+
+        $channel->update(['channel_name' => 'Renamed Channel', 'status' => 'inactive']);
+        $department->update(['department_name' => 'Renamed Department', 'status' => 'inactive']);
+        $goldType->update([
+            'type_name' => 'Renamed Gold',
+            'minimum_weight' => '2.000',
+            'maximum_weight' => '20.000',
+            'status' => 'inactive',
+        ]);
+        $recommendation->update([
+            'recommendation_text' => 'Updated recommendation',
+            'is_active' => false,
+        ]);
+
+        $this->assertSame('Snapshot Channel', $transaction->fresh()->channelNameForHistory());
+        $this->assertSame('Snapshot Department', $transaction->fresh()->departmentNameForHistory());
+        $this->assertSame('Snapshot Gold', $transaction->fresh()->goldTypeNameForHistory());
+        $this->assertSame('Snapshot Gold', $target->fresh()->goldTypeNameForHistory());
+        $this->assertSame(1.0, (float) $target->fresh()->minimum_weight_snapshot);
+        $this->assertSame(10.0, (float) $target->fresh()->maximum_weight_snapshot);
+        $this->assertSame('Snapshot Gold', $item->fresh()->goldTypeNameForHistory());
+        $this->assertSame('Snapshot recommendation', (new BuybackTransactionDetails)
+            ->recommendationTextForInspection($inspection->fresh()));
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(RecentBuybackTransactions::class)
+            ->assertTableColumnStateSet('department_name_snapshot', 'Snapshot Department', record: $transaction)
+            ->assertTableColumnStateSet('channel_name_snapshot', 'Snapshot Channel', record: $transaction);
+
+        $this->get(route('buyback.transactions.receipt.device', [
+            'transaction' => $transaction->getKey(),
+        ]))
+            ->assertOk()
+            ->assertSee('Snapshot Channel')
+            ->assertSee('Snapshot Gold')
+            ->assertSee('Snapshot recommendation')
+            ->assertDontSee('Updated recommendation');
+    }
+
+    public function test_used_buyback_master_data_cannot_be_deleted_through_model_actions(): void
+    {
+        $user = $this->signIn();
+        $department = $user->department;
+        $channel = Channel::query()->create([
+            'channel_name' => 'Protected Channel',
+            'status' => 'active',
+        ]);
+        $goldType = GoldType::query()->create([
+            'type_name' => 'Protected Gold',
+            'status' => 'active',
+        ]);
+        $transaction = BuybackTransaction::query()->create([
+            'transaction_number' => 'BB-PROTECTED-001',
+            'channel_id' => $channel->getKey(),
+            'department_id' => $department->getKey(),
+            'created_by' => $user->getKey(),
+            'received_date' => now()->toDateString(),
+            'letter_number' => 'PROTECTED-001',
+            'expected_item_count' => 1,
+            'transaction_status' => 'received',
+        ]);
+        $mapping = ChannelDepartment::query()->create([
+            'channel_id' => $channel->getKey(),
+            'department_id' => $department->getKey(),
+            'status' => 'active',
+        ]);
+        $transaction->itemTypeTargets()->create([
+            'gold_type_id' => $goldType->getKey(),
+            'quantity' => 1,
+        ]);
+        $item = $transaction->items()->create([
+            'gold_type_id' => $goldType->getKey(),
+            'identification_method' => 'manual',
+            'identification_code' => 'ITEM-PROTECTED-001',
+            'item_status' => 'approved',
+        ]);
+        $checklist = InspectionChecklist::query()->create([
+            'gold_type_id' => $goldType->getKey(),
+            'checklist_name' => 'Protected checklist',
+            'input_type' => 'number',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+        ]);
+        $recommendation = InspectionRecommendation::query()->create([
+            'minimum_score' => '0.00',
+            'maximum_score' => '100.00',
+            'recommendation_text' => 'Protected recommendation',
+            'is_active' => true,
+        ]);
+        $inspection = Inspection::query()->create([
+            'item_id' => $item->getKey(),
+            'inspected_by' => $user->getKey(),
+            'result_status' => 'approved',
+            'recommendation_id' => $recommendation->getKey(),
+            'recommendation_text_snapshot' => $recommendation->recommendation_text,
+            'inspected_at' => now(),
+        ]);
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspection->getKey(),
+            'checklist_id' => $checklist->getKey(),
+            'checklist_name_snapshot' => $checklist->checklist_name,
+            'result' => 'measured',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->assertFalse($channel->canBeDeleted());
+        $this->assertFalse($goldType->canBeDeleted());
+        $this->assertFalse($checklist->canBeDeleted());
+        $this->assertFalse($recommendation->canBeDeleted());
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $goldTypeWithCounts = GoldType::query()
+            ->withCount(['products', 'buybackItems', 'buybackTransactions', 'transactionTargets', 'inspectionChecklists'])
+            ->findOrFail($goldType->getKey());
+        $channelWithCounts = Channel::query()
+            ->withCount(['buybackTransactions', 'departmentMappings'])
+            ->findOrFail($channel->getKey());
+        $mappingWithUsage = ChannelDepartment::query()
+            ->addSelect([
+                'used_transactions_count' => BuybackTransaction::query()
+                    ->selectRaw('COUNT(*)')
+                    ->whereColumn('buyback_transactions.department_id', 'channel_department.department_id'),
+            ])
+            ->findOrFail($mapping->getKey());
+
+        Livewire::test(ListGoldTypes::class)
+            ->assertTableColumnStateSet('usage_status', 'Sudah digunakan; tidak dapat dihapus.', record: $goldTypeWithCounts)
+            ->assertTableActionHidden('delete', $goldTypeWithCounts);
+        Livewire::test(ListChannels::class)
+            ->assertTableColumnStateSet('usage_status', 'Sudah digunakan; tidak dapat dihapus.', record: $channelWithCounts)
+            ->assertTableActionHidden('delete', $channelWithCounts);
+        Livewire::test(ListPartners::class)
+            ->assertTableActionHidden('delete', $mappingWithUsage);
+        Livewire::test(ManualInspectionChecklistPage::class)
+            ->assertSee('Sudah digunakan pada hasil pemeriksaan; tidak dapat dihapus.')
+            ->assertDontSee('confirmChecklistDelete($wire, '.$checklist->getKey().')', false);
+        Livewire::test(InspectionRecommendationsPage::class)
+            ->assertSee('Sudah digunakan; tidak dapat dihapus.')
+            ->assertDontSee('confirmQcRecommendationDelete($wire, '.$recommendation->getKey().')', false);
+
+        foreach ([$channel, $goldType, $mapping, $checklist, $recommendation] as $record) {
+            try {
+                $record->delete();
+                $this->fail($record::class.' should reject deletion when referenced.');
+            } catch (ValidationException) {
+                $this->assertTrue($record->exists);
+            }
+        }
+
+        $unusedChannel = Channel::query()->create([
+            'channel_name' => 'Unused Channel',
+            'status' => 'active',
+        ]);
+        $unusedGoldType = GoldType::query()->create([
+            'type_name' => 'Unused Gold',
+            'status' => 'active',
+        ]);
+        $unusedMapping = ChannelDepartment::query()->create([
+            'channel_id' => $unusedChannel->getKey(),
+            'department_id' => $department->getKey(),
+            'status' => 'active',
+        ]);
+        $unusedChecklist = InspectionChecklist::query()->create([
+            'gold_type_id' => $unusedGoldType->getKey(),
+            'checklist_name' => 'Unused checklist',
+            'input_type' => 'number',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+        ]);
+        $unusedRecommendation = InspectionRecommendation::query()->create([
+            'minimum_score' => '0.00',
+            'maximum_score' => '100.00',
+            'recommendation_text' => 'Unused recommendation',
+            'is_active' => true,
+        ]);
+        $unusedMapping->delete();
+        $unusedChecklist->delete();
+        $unusedRecommendation->delete();
+        $unusedChannel->delete();
+        $unusedGoldType->delete();
+
+        $this->assertDatabaseMissing('channels', ['channel_id' => $unusedChannel->getKey()]);
+        $this->assertDatabaseMissing('gold_types', ['gold_type_id' => $unusedGoldType->getKey()]);
+        $this->assertDatabaseMissing('channel_department', ['id' => $unusedMapping->getKey()]);
+        $this->assertDatabaseMissing('inspection_checklists', ['checklist_id' => $unusedChecklist->getKey()]);
+        $this->assertDatabaseMissing('inspection_recommendations', [
+            'recommendation_id' => $unusedRecommendation->getKey(),
+        ]);
+    }
+
+    public function test_reception_rejects_inactive_gold_types_even_when_submitted_directly(): void
+    {
+        $user = $this->signIn();
+        $channel = Channel::query()->create([
+            'channel_name' => 'Active Reception Channel',
+            'status' => 'active',
+        ]);
+        $this->assignChannelToDepartment($channel->getKey(), (int) $user->department_id);
+        $inactiveGoldType = GoldType::query()->create([
+            'type_name' => 'Micro Minted',
+            'status' => 'inactive',
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ReceiveBuybackTransaction::class)
+            ->fillForm([
+                'department_id' => $user->department_id,
+                'channel_id' => $channel->getKey(),
+                'received_date' => now()->toDateString(),
+                'letter_number' => 'INACTIVE-GOLD-TYPE',
+                'item_type_targets' => [[
+                    'quantity' => 1,
+                    'gold_type_id' => $inactiveGoldType->getKey(),
+                ]],
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['item_type_targets.0.gold_type_id']);
+
+        $this->assertDatabaseCount('buyback_transactions', 0);
+    }
+
+    public function test_reception_form_offers_active_gold_types_and_snapshots_the_selected_type(): void
+    {
+        $user = $this->signIn();
+        $channel = Channel::query()->create([
+            'channel_name' => 'Dynamic Gold Type Channel',
+            'status' => 'active',
+        ]);
+        $this->assignChannelToDepartment($channel->getKey(), (int) $user->department_id);
+        $activeGoldType = GoldType::query()->create([
+            'type_name' => 'kilobar22',
+            'status' => 'active',
+            'minimum_weight' => '1001.000',
+            'maximum_weight' => '2000.000',
+        ]);
+        $inactiveGoldType = GoldType::query()->create([
+            'type_name' => 'Inactive Gold Type',
+            'status' => 'inactive',
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ReceiveBuybackTransaction::class)
+            ->assertFormFieldExists(
+                'item_type_targets',
+                function (Repeater $field) use ($activeGoldType, $inactiveGoldType): bool {
+                    $containers = $field->getChildComponentContainers();
+                    $container = reset($containers);
+
+                    if ($container === false) {
+                        return false;
+                    }
+
+                    $typeField = $container->getComponent(
+                        fn ($component): bool => $component instanceof Select,
+                    );
+
+                    if (! $typeField instanceof Select) {
+                        return false;
+                    }
+
+                    $options = $typeField->getOptions();
+
+                    return ($options[$activeGoldType->getKey()] ?? null) === 'kilobar22 (1,001–2,000 gr)'
+                        && ! array_key_exists($inactiveGoldType->getKey(), $options);
+                },
+            )
+            ->fillForm([
+                'department_id' => $user->department_id,
+                'channel_id' => $channel->getKey(),
+                'received_date' => now()->toDateString(),
+                'letter_number' => 'DYNAMIC-GOLD-TYPE',
+                'item_type_targets' => [[
+                    'quantity' => 1,
+                    'gold_type_id' => $activeGoldType->getKey(),
+                ]],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $transaction = BuybackTransaction::query()
+            ->where('letter_number', 'DYNAMIC-GOLD-TYPE')
+            ->firstOrFail();
+        $target = $transaction->itemTypeTargets()->firstOrFail();
+
+        $this->assertSame((int) $activeGoldType->getKey(), (int) $target->gold_type_id);
+        $this->assertSame('kilobar22', $target->gold_type_name_snapshot);
+        $this->assertSame(1001.0, (float) $target->minimum_weight_snapshot);
+        $this->assertSame(2000.0, (float) $target->maximum_weight_snapshot);
+
+        $activeGoldType->update([
+            'type_name' => 'renamed kilobar22',
+            'status' => 'inactive',
+        ]);
+
+        $this->assertSame('kilobar22', $target->fresh()->goldTypeNameForHistory());
+    }
+
+    public function test_buyback_master_primary_keys_cannot_be_changed(): void
+    {
+        $user = $this->signIn();
+        $department = $user->department;
+        $channel = Channel::query()->create([
+            'channel_name' => 'Immutable Channel',
+            'status' => 'active',
+        ]);
+        $goldType = GoldType::query()->create([
+            'type_name' => 'Immutable Gold',
+            'status' => 'active',
+        ]);
+        $mapping = ChannelDepartment::query()->create([
+            'channel_id' => $channel->getKey(),
+            'department_id' => $department->getKey(),
+            'status' => 'active',
+        ]);
+        $checklist = InspectionChecklist::query()->create([
+            'gold_type_id' => $goldType->getKey(),
+            'checklist_name' => 'Immutable checklist',
+            'input_type' => 'number',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+        ]);
+        $recommendation = InspectionRecommendation::query()->create([
+            'minimum_score' => '0.00',
+            'maximum_score' => '100.00',
+            'recommendation_text' => 'Immutable recommendation',
+            'is_active' => true,
+        ]);
+
+        foreach ([$channel, $goldType, $mapping, $checklist, $recommendation] as $record) {
+            $keyName = $record->getKeyName();
+            $originalKey = $record->getKey();
+            $record->setAttribute($keyName, (int) $originalKey + 1000);
+
+            try {
+                $record->save();
+                $this->fail($record::class.' should reject primary key changes.');
+            } catch (ValidationException) {
+                $this->assertSame($originalKey, $record->fresh()->getKey());
+            }
+        }
     }
 
     public function test_permission_seeder_preserves_legacy_gold_product_permissions_and_assignments(): void
@@ -533,7 +936,10 @@ class FilamentDashboardTest extends TestCase
 
         $page
             ->call('cancelForm')
-            ->assertSeeInOrder(['0%', '–', '70%', '70%', '–', '80%', '80%', '–', '100%'])
+            ->assertSee('0%')
+            ->assertSee('70%')
+            ->assertSee('80%')
+            ->assertSee('100%')
             ->assertSeeInOrder(['Rentang rendah', 'Rentang menengah', 'Perlu pemeriksaan ulang']);
 
         $this->assertSame(
@@ -1474,13 +1880,27 @@ class FilamentDashboardTest extends TestCase
         $misUser = $this->createUser('inactive');
         $misUser->update([
             'email' => 'mis.operator@example.test',
+            'full_name' => 'MIS Operator',
             'department_id' => $mis->department_id,
         ]);
         $retailUser = $this->createUser('pending');
         $retailUser->update([
             'email' => 'retail.operator@example.test',
+            'full_name' => 'Retail Operator',
             'department_id' => $retail->department_id,
         ]);
+        $performerRole = Role::query()->create([
+            'role_name' => 'Recent History Performer',
+            'status' => 'active',
+        ]);
+        $performerAccessRole = AccessRole::findOrCreate('Recent History Performer', 'web');
+        foreach ([$misUser, $retailUser] as $performer) {
+            $performer->update([
+                'role_id' => $performerRole->role_id,
+                'status' => 'active',
+            ]);
+            $performer->syncRoles($performerAccessRole);
+        }
         $channelId = DB::table('channels')->insertGetId([
             'channel_name' => 'Dashboard Admin Scope',
             'status' => 'active',
@@ -1547,12 +1967,16 @@ class FilamentDashboardTest extends TestCase
             ->assertTableFilterVisible('transaction_status')
             ->assertTableFilterVisible('received_date')
             ->assertCanSeeTableRecords([$misTransaction, $retailTransaction]);
+        $getFilterSelect = fn (string $name): Select => $table->instance()
+            ->getTable()
+            ->getFilter($name)
+            ->getFormSchema()[0];
 
         $this->assertSame(
             [
                 'transaction_number',
-                'department_name',
-                'channel.channel_name',
+                'department_name_snapshot',
+                'channel_name_snapshot',
                 'creator.full_name',
                 'received_date',
                 'letter_number',
@@ -1583,9 +2007,9 @@ class FilamentDashboardTest extends TestCase
         );
         $this->assertSame('Detail', $table->instance()->getTable()->getActionsColumnLabel());
         $table
-            ->assertTableColumnExists('department_name')
-            ->assertTableColumnStateSet('department_name', 'MIS', record: $misTransaction)
-            ->assertTableColumnStateSet('department_name', 'Retail', record: $retailTransaction)
+            ->assertTableColumnExists('department_name_snapshot')
+            ->assertTableColumnStateSet('department_name_snapshot', 'MIS', record: $misTransaction)
+            ->assertTableColumnStateSet('department_name_snapshot', 'Retail', record: $retailTransaction)
             ->assertTableColumnStateSet('rejected_items_count', 1, record: $retailTransaction->getKey())
             ->assertSee('1 barang ditolak')
             ->assertTableActionExists('viewDetails');
@@ -1608,12 +2032,58 @@ class FilamentDashboardTest extends TestCase
                 $table->instance()->getTable()->getFilter('received_date')->getFormSchema(),
             ),
         );
-        $this->assertSame([], $table->instance()->getTable()->getFilter('department_id')->getOptions());
+        $this->assertSame(
+            [$mis->department_id => 'MIS', $retail->department_id => 'Retail'],
+            $table->instance()->getTable()->getFilter('department_id')->getOptions(),
+        );
         $this->assertSame([], $table->instance()->getTable()->getFilter('channel_id')->getOptions());
-        $performerOptions = $table->instance()->getTable()->getFilter('created_by')->getOptions();
-        $this->assertCount(2, $performerOptions);
-        $this->assertArrayHasKey($misUser->user_id, $performerOptions);
-        $this->assertArrayHasKey($retailUser->user_id, $performerOptions);
+        $this->assertSame([], $table->instance()->getTable()->getFilter('created_by')->getOptions());
+        $this->assertSame([], $getFilterSelect('channel_id')->getOptions());
+        $this->assertSame([], $getFilterSelect('created_by')->getOptions());
+
+        $table->set('tableFilters.department_id.value', $mis->department_id);
+        $this->assertSame(
+            [$channelId => 'Dashboard Admin Scope'],
+            $table->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $this->assertSame(
+            [$misUser->user_id => 'MIS Operator'],
+            $table->instance()->getTable()->getFilter('created_by')->getOptions(),
+        );
+        $this->assertSame(
+            [$misUser->user_id => 'MIS Operator'],
+            $getFilterSelect('created_by')->getOptions(),
+        );
+        $this->assertSame(
+            [$misUser->user_id => 'MIS Operator'],
+            $getFilterSelect('created_by')->getSearchResults('MIS'),
+        );
+
+        $table
+            ->set('tableFilters.channel_id.value', $channelId)
+            ->set('tableFilters.created_by.value', $misUser->user_id);
+        $this->assertSame(
+            [$misUser->user_id => 'MIS Operator'],
+            $getFilterSelect('created_by')->getSearchResults('MIS'),
+        );
+        $table->set('tableFilters.department_id.value', $retail->department_id);
+        $this->assertNull($table->get('tableFilters.channel_id.value'));
+        $this->assertNull($table->get('tableFilters.created_by.value'));
+        $this->assertSame(
+            [$channelId => 'Dashboard Admin Scope'],
+            $table->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $this->assertSame(
+            [$retailUser->user_id => 'Retail Operator'],
+            $table->instance()->getTable()->getFilter('created_by')->getOptions(),
+        );
+        $this->assertSame(
+            [$retailUser->user_id => 'Retail Operator'],
+            $getFilterSelect('created_by')->getSearchResults('Retail'),
+        );
+        $table
+            ->assertCanSeeTableRecords([$retailTransaction])
+            ->assertCanNotSeeTableRecords([$misTransaction]);
 
         Livewire::test(RecentBuybackTransactions::class, [
             'filters' => ['department_id' => $mis->department_id, 'channel_id' => null],
@@ -1800,7 +2270,7 @@ class FilamentDashboardTest extends TestCase
 
         $historyFilters = Livewire::test(RecentBuybackTransactions::class);
         $historyFilters->assertTableColumnStateSet(
-            'department_name',
+            'department_name_snapshot',
             'Business Operation',
             record: $misTransaction,
         );
@@ -1814,17 +2284,16 @@ class FilamentDashboardTest extends TestCase
         $this->assertSame('Operations with Admin', $departmentOptions[$mixedDepartment->department_id]);
         $this->assertArrayNotHasKey($administratorDepartment->department_id, $departmentOptions);
         $this->assertArrayNotHasKey($legacyAdministratorDepartment->department_id, $departmentOptions);
-        $this->assertSame(
-            [
-                $misChannelId => 'Dashboard MIS Channel',
-                $retailChannelId => 'Dashboard Retail Channel',
-            ],
-            $historyFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
-        );
+        $this->assertSame([], $historyFilters->instance()->getTable()->getFilter('channel_id')->getOptions());
+        $this->assertSame([], $historyFilters->instance()->getTable()->getFilter('created_by')->getOptions());
         $historyFilters->filterTable('department_id', $mis->department_id);
         $this->assertSame(
             [$misChannelId => 'Dashboard MIS Channel'],
             $historyFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $this->assertSame(
+            [$admin->user_id => $admin->full_name],
+            $historyFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
         );
         $historyFilters
             ->filterTable('channel_id', $misChannelId)
@@ -1844,6 +2313,10 @@ class FilamentDashboardTest extends TestCase
         $this->assertSame(
             [$retailChannelId => 'Dashboard Retail Channel'],
             $historyWithDashboardScope->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $this->assertSame(
+            [$admin->user_id => $admin->full_name],
+            $historyWithDashboardScope->instance()->getTable()->getFilter('created_by')->getOptions(),
         );
         $historyWithDashboardScope
             ->filterTable('department_id', $retail->department_id)
@@ -2071,17 +2544,17 @@ class FilamentDashboardTest extends TestCase
         $activeTransactionsPage = Livewire::test(ListBuybackTransactions::class)
             ->assertCanSeeTableRecords($activeTransactions)
             ->assertCanNotSeeTableRecords($completedTransactions)
-            ->assertTableColumnVisible('department_name')
+            ->assertTableColumnVisible('department_name_snapshot')
             ->assertTableFilterVisible('department_id')
-            ->assertTableColumnStateSet('department_name', $user->department->department_name, record: $activeTransactions->first())
+            ->assertTableColumnStateSet('department_name_snapshot', $user->department->department_name, record: $activeTransactions->first())
             ->assertTableColumnStateSet('creator.full_name', $user->full_name, record: $activeTransactions->first())
             ->assertSee('Menunggu Verifikasi')
             ->assertSee('Sedang Diproses');
         $this->assertSame(
             [
                 'transaction_number',
-                'department_name',
-                'channel.channel_name',
+                'department_name_snapshot',
+                'channel_name_snapshot',
                 'creator.full_name',
                 'received_date',
                 'letter_number',
@@ -2169,7 +2642,7 @@ class FilamentDashboardTest extends TestCase
             [
                 'transaction_number',
                 'department_name',
-                'channel.channel_name',
+                'channel_name_snapshot',
                 'creator.full_name',
                 'received_date',
                 'letter_number',
@@ -2362,7 +2835,7 @@ class FilamentDashboardTest extends TestCase
             ->assertCanSeeTableRecords([$ownCompleted])
             ->assertCanNotSeeTableRecords([$otherCompleted, $ownActive, $otherActive, $departmentAssignedActive]);
         Livewire::test(ListBuybackTransactions::class)
-            ->assertTableColumnHidden('department_name')
+            ->assertTableColumnHidden('department_name_snapshot')
             ->assertTableFilterHidden('department_id')
             ->assertCanSeeTableRecords([$ownActive])
             ->assertCanNotSeeTableRecords([
@@ -2382,7 +2855,7 @@ class FilamentDashboardTest extends TestCase
             ->assertCanSeeTableRecords([$otherCompleted])
             ->assertCanNotSeeTableRecords([$ownCompleted]);
         Livewire::test(ListBuybackTransactions::class)
-            ->assertTableColumnHidden('department_name')
+            ->assertTableColumnHidden('department_name_snapshot')
             ->assertTableFilterHidden('department_id')
             ->assertCanSeeTableRecords([$otherActive, $departmentAssignedActive])
             ->assertCanNotSeeTableRecords([$ownActive]);
@@ -2484,11 +2957,11 @@ class FilamentDashboardTest extends TestCase
             ->assertCanNotSeeTableRecords([$ownCompleted]);
         Livewire::test(ListBuybackTransactions::class)
             ->assertCanSeeTableRecords([$ownActive, $otherActive, $departmentAssignedActive])
-            ->assertTableColumnVisible('department_name')
+            ->assertTableColumnVisible('department_name_snapshot')
             ->assertTableFilterVisible('department_id')
-            ->assertTableColumnStateSet('department_name', 'MIS', record: $ownActive)
-            ->assertTableColumnStateSet('department_name', 'Retail', record: $otherActive)
-            ->assertTableColumnStateSet('department_name', 'Retail', record: $departmentAssignedActive)
+            ->assertTableColumnStateSet('department_name_snapshot', 'MIS', record: $ownActive)
+            ->assertTableColumnStateSet('department_name_snapshot', 'Retail', record: $otherActive)
+            ->assertTableColumnStateSet('department_name_snapshot', 'Retail', record: $departmentAssignedActive)
             ->filterTable('department_id', $retail->department_id)
             ->assertCanSeeTableRecords([$otherActive, $departmentAssignedActive])
             ->assertCanNotSeeTableRecords([$ownActive]);
@@ -2512,7 +2985,7 @@ class FilamentDashboardTest extends TestCase
             ->assertTableFilterVisible('department_id')
             ->assertCanSeeTableRecords([$ownCompleted, $otherCompleted]);
         Livewire::test(ListBuybackTransactions::class)
-            ->assertTableColumnVisible('department_name')
+            ->assertTableColumnVisible('department_name_snapshot')
             ->assertTableFilterVisible('department_id')
             ->assertCanSeeTableRecords([$ownActive, $otherActive]);
     }

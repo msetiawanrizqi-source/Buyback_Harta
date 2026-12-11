@@ -40,6 +40,9 @@ class BuybackTransaction extends Model
         'channel_id',
         'department_id',
         'gold_type_id',
+        'channel_name_snapshot',
+        'department_name_snapshot',
+        'gold_type_name_snapshot',
         'created_by',
         'received_date',
         'letter_number',
@@ -58,6 +61,15 @@ class BuybackTransaction extends Model
     {
         static::creating(function (self $transaction): void {
             $transaction->status_updated_at = now();
+            $transaction->channel_name_snapshot ??= Channel::query()
+                ->whereKey($transaction->channel_id)
+                ->value('channel_name');
+            $transaction->department_name_snapshot ??= Department::query()
+                ->whereKey($transaction->department_id)
+                ->value('department_name');
+            $transaction->gold_type_name_snapshot ??= GoldType::query()
+                ->whereKey($transaction->gold_type_id)
+                ->value('type_name');
         });
 
         static::updating(function (self $transaction): void {
@@ -80,6 +92,23 @@ class BuybackTransaction extends Model
     public function goldType(): BelongsTo
     {
         return $this->belongsTo(GoldType::class, 'gold_type_id', 'gold_type_id');
+    }
+
+    public function channelNameForHistory(): ?string
+    {
+        return $this->channel_name_snapshot ?? $this->channel?->channel_name;
+    }
+
+    public function departmentNameForHistory(): ?string
+    {
+        return $this->department_name_snapshot
+            ?? $this->department?->department_name
+            ?? $this->creator?->department?->department_name;
+    }
+
+    public function goldTypeNameForHistory(): ?string
+    {
+        return $this->gold_type_name_snapshot ?? $this->goldType?->type_name;
     }
 
     public function creator(): BelongsTo
@@ -165,11 +194,11 @@ class BuybackTransaction extends Model
         if ($weight !== null) {
             $typeName = mb_strtolower(self::goldTypeNameForWeight($weight) ?? '');
 
-            if ($typeName === '') {
-                return null;
-            }
-
             if ($allTargets->isEmpty()) {
+                if ($typeName === '') {
+                    return null;
+                }
+
                 $goldTypeId = GoldType::query()
                     ->whereRaw('LOWER(TRIM(type_name)) = ?', [$typeName])
                     ->value('gold_type_id');
@@ -177,11 +206,17 @@ class BuybackTransaction extends Model
                 return $goldTypeId === null ? null : (int) $goldTypeId;
             }
 
-            $target = $allTargets->first(
-                fn (BuybackTransactionTypeTarget $target): bool => mb_strtolower(
-                    trim($target->goldType?->type_name ?? ''),
-                ) === $typeName,
-            );
+            $target = $allTargets->first(function (BuybackTransactionTypeTarget $target) use ($weight, $typeName): bool {
+                $minimumWeight = $target->minimum_weight_snapshot;
+                $maximumWeight = $target->maximum_weight_snapshot;
+
+                if (is_numeric($minimumWeight) && is_numeric($maximumWeight)) {
+                    return $weight >= (float) $minimumWeight && $weight <= (float) $maximumWeight;
+                }
+
+                return $typeName !== ''
+                    && mb_strtolower(trim($target->goldTypeNameForHistory() ?? '')) === $typeName;
+            });
 
             if ($target === null) {
                 return null;
@@ -197,7 +232,9 @@ class BuybackTransaction extends Model
         }
 
         $targets = $allTargets
-            ->filter(fn (BuybackTransactionTypeTarget $target): bool => $this->isScannableType($target->goldType));
+            ->filter(fn (BuybackTransactionTypeTarget $target): bool => $this->isScannableTypeName(
+                $target->goldTypeNameForHistory(),
+            ));
 
         if ($allTargets->isEmpty()) {
             $goldTypeId = $preferredGoldTypeId ?? $this->gold_type_id;
@@ -208,7 +245,9 @@ class BuybackTransaction extends Model
 
             $goldType = GoldType::query()->find($goldTypeId);
 
-            return $this->isScannableType($goldType) ? (int) $goldTypeId : null;
+            $goldTypeName = $this->gold_type_name_snapshot ?? $goldType?->type_name;
+
+            return $this->isScannableTypeName($goldTypeName) ? (int) $goldTypeId : null;
         }
 
         if ($targets->isEmpty()) {
@@ -285,10 +324,10 @@ class BuybackTransaction extends Model
         };
     }
 
-    private function isScannableType(?GoldType $goldType): bool
+    private function isScannableTypeName(?string $typeName): bool
     {
         return in_array(
-            mb_strtolower(trim($goldType?->type_name ?? '')),
+            mb_strtolower(trim($typeName ?? '')),
             ['minted', 'micro minted'],
             true,
         );
@@ -305,7 +344,9 @@ class BuybackTransaction extends Model
         $targets = $this->itemTypeTargets()
             ->with('goldType')
             ->get()
-            ->filter(fn (BuybackTransactionTypeTarget $target): bool => $this->isScannableType($target->goldType));
+            ->filter(fn (BuybackTransactionTypeTarget $target): bool => $this->isScannableTypeName(
+                $target->goldTypeNameForHistory(),
+            ));
 
         if ($targets->isEmpty()) {
             return $this->hasReachedItemTarget();

@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\PreventsPrimaryKeyChanges;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Validation\ValidationException;
 
 class InspectionChecklist extends Model
 {
+    use PreventsPrimaryKeyChanges;
+
     protected $primaryKey = 'checklist_id';
 
     protected $fillable = [
@@ -76,5 +80,21 @@ class InspectionChecklist extends Model
     public function inspectionDetails(): HasMany
     {
         return $this->hasMany(InspectionDetail::class, 'checklist_id', 'checklist_id');
+    }
+
+    public function canBeDeleted(): bool
+    {
+        return ! $this->inspectionDetails()->exists();
+    }
+
+    protected static function booted(): void
+    {
+        static::deleting(function (self $checklist): void {
+            if (! $checklist->canBeDeleted()) {
+                throw ValidationException::withMessages([
+                    'record' => 'Checklist sudah digunakan pada hasil pemeriksaan sehingga tidak dapat dihapus.',
+                ]);
+            }
+        });
     }
 }

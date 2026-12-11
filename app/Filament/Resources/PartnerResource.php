@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\Concerns\AuthorizesFilamentResource;
 use App\Filament\Resources\PartnerResource\Pages;
+use App\Models\BuybackTransaction;
 use App\Models\Channel;
 use App\Models\ChannelDepartment;
 use App\Models\Department;
@@ -23,6 +24,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class PartnerResource extends Resource
 {
@@ -134,6 +136,22 @@ class PartnerResource extends Resource
         return DB::transaction(function () use ($departmentId, $channelIds): ChannelDepartment {
             $department = Department::query()->findOrFail($departmentId);
             $syncData = self::departmentChannelSyncData($departmentId, $channelIds);
+            $removedChannelIds = ChannelDepartment::query()
+                ->where('department_id', $departmentId)
+                ->whereNotIn('channel_id', array_keys($syncData))
+                ->pluck('channel_id');
+
+            if (
+                $removedChannelIds->isNotEmpty()
+                && BuybackTransaction::query()
+                    ->where('department_id', $departmentId)
+                    ->whereIn('channel_id', $removedChannelIds)
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'channel_ids' => 'Partner yang sudah digunakan pada transaksi tidak dapat dihapus dari departemen.',
+                ]);
+            }
 
             $department->channels()->sync($syncData);
 
@@ -143,9 +161,22 @@ class PartnerResource extends Resource
 
     public static function deleteDepartmentChannels(int $departmentId): void
     {
+        if (! self::canDeleteDepartmentChannels($departmentId)) {
+            throw ValidationException::withMessages([
+                'record' => 'Penugasan partner sudah digunakan pada transaksi buyback sehingga tidak dapat dihapus.',
+            ]);
+        }
+
         ChannelDepartment::query()
             ->where('department_id', $departmentId)
             ->delete();
+    }
+
+    public static function canDeleteDepartmentChannels(int $departmentId): bool
+    {
+        return ! BuybackTransaction::query()
+            ->where('department_id', $departmentId)
+            ->exists();
     }
 
     public static function updateDepartmentChannelStatus(int $departmentId, int $channelId, string $status): void
@@ -198,6 +229,11 @@ class PartnerResource extends Resource
                         ->selectRaw('MIN(id)')
                         ->groupBy('department_id'),
                 )
+                ->addSelect([
+                    'used_transactions_count' => BuybackTransaction::query()
+                        ->selectRaw('COUNT(*)')
+                        ->whereColumn('buyback_transactions.department_id', 'channel_department.department_id'),
+                ])
                 ->with(['department.channels']))
             ->columns([
                 TextColumn::make('department.department_name')
@@ -227,6 +263,11 @@ class PartnerResource extends Resource
                         'Nonaktif' => 'gray',
                         default => 'gray',
                     }),
+                TextColumn::make('usage_status')
+                    ->label('Penggunaan data')
+                    ->state(fn (ChannelDepartment $record): string => (int) $record->used_transactions_count > 0
+                        ? 'Sudah digunakan; tidak dapat dihapus.'
+                        : 'Belum digunakan'),
             ])
             ->filters([
                 SelectFilter::make('status')
@@ -293,6 +334,7 @@ class PartnerResource extends Resource
                         $data['status'],
                     )),
                 DeleteAction::make()
+                    ->visible(fn (ChannelDepartment $record): bool => (int) $record->used_transactions_count === 0)
                     ->action(fn (ChannelDepartment $record) => self::deleteDepartmentChannels($record->department_id)),
             ]);
     }

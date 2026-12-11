@@ -83,12 +83,15 @@ class InspectBuyback extends Page
         abort_unless($this->transactionId > 0, 404);
 
         if ($this->itemId === 0) {
-            $kilobarTarget = $this->transaction->itemTypeTargets()
-                ->whereHas('goldType', fn ($query) => $query->whereRaw('LOWER(TRIM(type_name)) = ?', ['kilobar']))
-                ->first();
-            $nonKilobarTargetExists = $this->transaction->itemTypeTargets()
-                ->whereHas('goldType', fn ($query) => $query->whereRaw('LOWER(TRIM(type_name)) != ?', ['kilobar']))
-                ->exists();
+            $targets = $this->transaction->itemTypeTargets()
+                ->with('goldType')
+                ->get();
+            $kilobarTarget = $targets->first(
+                fn ($target): bool => mb_strtolower(trim($target->goldTypeNameForHistory() ?? '')) === 'kilobar',
+            );
+            $nonKilobarTargetExists = $targets->contains(
+                fn ($target): bool => mb_strtolower(trim($target->goldTypeNameForHistory() ?? '')) !== 'kilobar',
+            );
 
             abort_unless($kilobarTarget !== null && ! $nonKilobarTargetExists, 404);
             abort_unless($this->transaction->transaction_status !== 'completed', 404);
@@ -163,7 +166,7 @@ class InspectBuyback extends Page
     public function itemIsKilobar(): bool
     {
         return $this->creatingKilobarItem
-            || mb_strtolower(trim($this->item->goldType?->type_name ?? '')) === 'kilobar';
+            || mb_strtolower(trim($this->item->goldTypeNameForHistory() ?? '')) === 'kilobar';
     }
 
     /**
@@ -752,7 +755,7 @@ class InspectBuyback extends Page
         abort_unless($this->transaction->transaction_status !== 'completed', 403);
 
         $kilobarItems = $this->transactionItems->filter(
-            fn (BuybackItem $item): bool => mb_strtolower(trim($item->goldType?->type_name ?? '')) === 'kilobar',
+            fn (BuybackItem $item): bool => mb_strtolower(trim($item->goldTypeNameForHistory() ?? '')) === 'kilobar',
         )->values();
         $existingItem = $kilobarItems->get($rowIndex);
 
@@ -763,9 +766,9 @@ class InspectBuyback extends Page
         }
 
         $kilobarTarget = $this->transaction->itemTypeTargets()
-            ->whereHas('goldType', fn ($query) => $query->whereRaw('LOWER(type_name) = ?', ['kilobar']))
             ->with('goldType')
-            ->first();
+            ->get()
+            ->first(fn ($target): bool => mb_strtolower(trim($target->goldTypeNameForHistory() ?? '')) === 'kilobar');
 
         abort_unless($kilobarTarget !== null && $rowIndex >= 0 && $rowIndex < $kilobarTarget->quantity, 404);
 
@@ -924,11 +927,13 @@ class InspectBuyback extends Page
             409,
         );
 
+        $recommendation = $this->recommendationForScore($recommendationScore);
         $isRejected = DB::transaction(function () use (
             $validated,
             $checklists,
             $checklistValues,
             $recommendationScore,
+            $recommendation,
             $decision,
         ): bool {
             $transaction = BuybackTransaction::query()
@@ -971,6 +976,8 @@ class InspectBuyback extends Page
                     'inspected_by' => auth()->id(),
                     'result_status' => 'approved',
                     'recommendation_score' => $recommendationScore,
+                    'recommendation_id' => $recommendation?->getKey(),
+                    'recommendation_text_snapshot' => $recommendation?->recommendation_text ?? '',
                     'rejection_reason' => null,
                     'inspected_at' => now(),
                 ],
@@ -1051,7 +1058,7 @@ class InspectBuyback extends Page
             ]);
             $item->update(['item_status' => $decision]);
 
-            if (mb_strtolower(trim($item->goldType?->type_name ?? '')) === 'kilobar') {
+            if (mb_strtolower(trim($item->goldTypeNameForHistory() ?? '')) === 'kilobar') {
                 $manualEmaCode = trim((string) ($validated['manualEmaCode'] ?? ''));
                 $item->update([
                     'ema_code_snapshot' => $manualEmaCode !== '' ? 'EMA-'.$manualEmaCode : null,

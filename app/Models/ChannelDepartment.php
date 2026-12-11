@@ -2,11 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\PreventsPrimaryKeyChanges;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Validation\ValidationException;
 
 class ChannelDepartment extends Model
 {
+    use PreventsPrimaryKeyChanges;
+
     protected $table = 'channel_department';
 
     protected $fillable = [
@@ -23,5 +27,24 @@ class ChannelDepartment extends Model
     public function department(): BelongsTo
     {
         return $this->belongsTo(Department::class, 'department_id', 'department_id');
+    }
+
+    public function hasBuybackTransactions(): bool
+    {
+        return BuybackTransaction::query()
+            ->where('channel_id', $this->channel_id)
+            ->where('department_id', $this->department_id)
+            ->exists();
+    }
+
+    protected static function booted(): void
+    {
+        static::deleting(function (self $mapping): void {
+            if ($mapping->hasBuybackTransactions()) {
+                throw ValidationException::withMessages([
+                    'record' => 'Penugasan partner sudah digunakan pada transaksi buyback sehingga tidak dapat dihapus.',
+                ]);
+            }
+        });
     }
 }
