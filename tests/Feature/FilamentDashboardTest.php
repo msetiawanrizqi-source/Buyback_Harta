@@ -1526,7 +1526,10 @@ class FilamentDashboardTest extends TestCase
         );
         $this->assertSame([], $table->instance()->getTable()->getFilter('department_id')->getOptions());
         $this->assertSame([], $table->instance()->getTable()->getFilter('channel_id')->getOptions());
-        $this->assertSame([], $table->instance()->getTable()->getFilter('created_by')->getOptions());
+        $performerOptions = $table->instance()->getTable()->getFilter('created_by')->getOptions();
+        $this->assertCount(2, $performerOptions);
+        $this->assertArrayHasKey($misUser->user_id, $performerOptions);
+        $this->assertArrayHasKey($retailUser->user_id, $performerOptions);
 
         Livewire::test(RecentBuybackTransactions::class, [
             'filters' => ['department_id' => $mis->department_id, 'channel_id' => null],
@@ -1722,7 +1725,13 @@ class FilamentDashboardTest extends TestCase
         $this->assertSame('Operations with Admin', $departmentOptions[$mixedDepartment->department_id]);
         $this->assertArrayNotHasKey($administratorDepartment->department_id, $departmentOptions);
         $this->assertArrayNotHasKey($legacyAdministratorDepartment->department_id, $departmentOptions);
-        $this->assertSame([], $historyFilters->instance()->getTable()->getFilter('channel_id')->getOptions());
+        $this->assertSame(
+            [
+                $misChannelId => 'Dashboard MIS Channel',
+                $retailChannelId => 'Dashboard Retail Channel',
+            ],
+            $historyFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
         $historyFilters->filterTable('department_id', $mis->department_id);
         $this->assertSame(
             [$misChannelId => 'Dashboard MIS Channel'],

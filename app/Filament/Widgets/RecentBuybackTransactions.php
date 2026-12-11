@@ -145,19 +145,7 @@ class RecentBuybackTransactions extends BaseWidget
                     }),
                 SelectFilter::make('created_by')
                     ->label('Pelaksana')
-                    ->options(function (): array {
-                        $departmentId = $this->dashboardDepartmentFilterId();
-
-                        if ($departmentId === null || $departmentId < 1) {
-                            return [];
-                        }
-
-                        return User::query()
-                            ->where('department_id', $departmentId)
-                            ->orderBy('full_name')
-                            ->pluck('full_name', 'user_id')
-                            ->all();
-                    })
+                    ->options(fn (): array => $this->recentTransactionPerformerOptions())
                     ->searchable()
                     ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null)
                         ? $query
@@ -229,20 +217,26 @@ class RecentBuybackTransactions extends BaseWidget
      */
     private function recentTransactionChannelOptions(): array
     {
+        $departmentOptions = $this->recentTransactionDepartmentOptions();
         $selectedDepartmentId = $this->getTableFilterState('department_id')['value'] ?? null;
 
-        if (blank($selectedDepartmentId)) {
-            $selectedDepartmentId = $this->dashboardDepartmentFilterId();
+        if (filled($selectedDepartmentId)) {
+            if (! array_key_exists((int) $selectedDepartmentId, $departmentOptions)) {
+                return [];
+            }
+
+            $departmentOptions = array_intersect_key(
+                $departmentOptions,
+                [(int) $selectedDepartmentId => true],
+            );
         }
 
-        if (blank($selectedDepartmentId) || ! array_key_exists(
-            (int) $selectedDepartmentId,
-            $this->recentTransactionDepartmentOptions(),
-        )) {
-            return [];
+        $options = [];
+
+        foreach (array_keys($departmentOptions) as $departmentId) {
+            $options += $this->dashboardChannelOptions($departmentId);
         }
 
-        $options = $this->dashboardChannelOptions($selectedDepartmentId);
         $selectedDashboardChannelId = $this->filters['channel_id'] ?? null;
 
         if (filled($selectedDashboardChannelId)) {
@@ -250,5 +244,49 @@ class RecentBuybackTransactions extends BaseWidget
         }
 
         return $options;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function recentTransactionPerformerOptions(): array
+    {
+        $transactions = $this->scopeDashboardQueryToDepartment(BuybackTransaction::query(), null);
+        $transactions = $this->scopeDashboardQueryToChannel($transactions, null);
+        $departmentId = $this->getTableFilterState('department_id')['value'] ?? null;
+
+        if (filled($departmentId)) {
+            $transactions->where(function (Builder $query) use ($departmentId): void {
+                $query->where('department_id', $departmentId)
+                    ->orWhere(function (Builder $query) use ($departmentId): void {
+                        $query->whereNull('department_id')
+                            ->whereHas(
+                                'creator',
+                                fn (Builder $query): Builder => $query
+                                    ->where('department_id', $departmentId),
+                            );
+                    });
+            });
+        }
+
+        $channelId = $this->getTableFilterState('channel_id')['value'] ?? null;
+
+        if (filled($channelId)) {
+            if (! array_key_exists((int) $channelId, $this->recentTransactionChannelOptions())) {
+                return [];
+            }
+
+            $transactions->where('channel_id', $channelId);
+        }
+
+        if ($this->getTableFilterState('stale')['isActive'] ?? false) {
+            $transactions->stale();
+        }
+
+        return User::query()
+            ->whereIn('user_id', $transactions->select('created_by')->distinct())
+            ->orderBy('full_name')
+            ->pluck('full_name', 'user_id')
+            ->all();
     }
 }
