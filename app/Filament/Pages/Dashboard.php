@@ -48,12 +48,14 @@ class Dashboard extends BaseDashboard
                             ->options(fn (Get $get): array => $this->dashboardChannelOptions(
                                 $get('department_id'),
                             ))
+                            ->disabled(fn (Get $get): bool => $this->isDashboardAdministrator()
+                                && blank($get('department_id')))
                             ->placeholder('Semua channel')
                             ->searchable()
                             ->native(false)
                             ->helperText(fn (Get $get): ?string => $this->isDashboardAdministrator()
                                 && blank($get('department_id'))
-                                ? 'Pilih channel untuk seluruh departemen, atau pilih departemen untuk membatasi daftar channel.'
+                                ? 'Pilih departemen terlebih dahulu untuk melihat channel.'
                                 : null),
                     ])
                     ->columns(2),

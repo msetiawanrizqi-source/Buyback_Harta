@@ -1518,14 +1518,33 @@ class FilamentDashboardTest extends TestCase
     {
         $now = now();
         $mis = Department::query()->create([
-            'department_name' => 'MIS',
+            'department_name' => 'Business Operation',
             'status' => 'active',
         ]);
         $retail = Department::query()->create([
             'department_name' => 'Retail',
             'status' => 'active',
         ]);
+        $administratorDepartment = Department::query()->create([
+            'department_name' => 'MIS',
+            'status' => 'active',
+        ]);
+        $legacyAdministratorDepartment = Department::query()->create([
+            'department_name' => 'Legacy Administrator Office',
+            'status' => 'active',
+        ]);
         $admin = $this->createUser('active');
+        $admin->update(['department_id' => $administratorDepartment->department_id]);
+        $legacyAdmin = $this->createUser('suspended');
+        $legacyAdminRole = Role::query()->firstOrCreate(
+            ['role_name' => 'Administrator'],
+            ['status' => 'active'],
+        );
+        $legacyAdmin->syncRoles([]);
+        $legacyAdmin->update([
+            'department_id' => $legacyAdministratorDepartment->department_id,
+            'role_id' => $legacyAdminRole->role_id,
+        ]);
 
         $misChannelId = DB::table('channels')->insertGetId([
             'channel_name' => 'Dashboard MIS Channel',
@@ -1584,16 +1603,29 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Channel');
         $dashboardFilters = Livewire::test(Dashboard::class)
             ->assertFormFieldIsVisible('department_id', 'filtersForm')
-            ->assertFormFieldIsVisible('channel_id', 'filtersForm');
+            ->assertFormFieldIsVisible('channel_id', 'filtersForm')
+            ->assertFormFieldIsDisabled('channel_id', 'filtersForm');
+        $dashboardFilters->assertFormFieldExists(
+            'department_id',
+            'filtersForm',
+            fn (Select $field): bool => ! array_key_exists(
+                $administratorDepartment->department_id,
+                $field->getOptions(),
+            )
+                && ! array_key_exists(
+                    $legacyAdministratorDepartment->department_id,
+                    $field->getOptions(),
+                )
+                && array_key_exists($mis->department_id, $field->getOptions())
+                && array_key_exists($retail->department_id, $field->getOptions()),
+        );
         $dashboardFilters->assertFormFieldExists(
             'channel_id',
             'filtersForm',
-            fn (Select $field): bool => $field->getOptions() === [
-                $misChannelId => 'Dashboard MIS Channel',
-                $retailChannelId => 'Dashboard Retail Channel',
-            ],
+            fn (Select $field): bool => $field->getOptions() === [],
         );
         $dashboardFilters->set('filters.department_id', $mis->department_id);
+        $dashboardFilters->assertFormFieldIsEnabled('channel_id', 'filtersForm');
         $dashboardFilters->assertFormFieldExists(
             'channel_id',
             'filtersForm',
@@ -1603,8 +1635,16 @@ class FilamentDashboardTest extends TestCase
         );
         $dashboardFilters
             ->set('filters.channel_id', $misChannelId)
-            ->set('filters.department_id', $retail->department_id);
+            ->set('filters.department_id', null);
         $this->assertNull($dashboardFilters->get('filters.channel_id'));
+        $dashboardFilters->assertFormFieldIsDisabled('channel_id', 'filtersForm');
+        $dashboardFilters->assertFormFieldExists(
+            'channel_id',
+            'filtersForm',
+            fn (Select $field): bool => $field->getOptions() === [],
+        );
+        $dashboardFilters->set('filters.department_id', $retail->department_id);
+        $dashboardFilters->assertFormFieldIsEnabled('channel_id', 'filtersForm');
         $dashboardFilters->assertFormFieldExists(
             'channel_id',
             'filtersForm',
@@ -1720,6 +1760,7 @@ class FilamentDashboardTest extends TestCase
         Livewire::test(Dashboard::class)
             ->assertFormFieldIsHidden('department_id', 'filtersForm')
             ->assertFormFieldIsVisible('channel_id', 'filtersForm')
+            ->assertFormFieldIsEnabled('channel_id', 'filtersForm')
             ->assertFormFieldExists(
                 'channel_id',
                 'filtersForm',
