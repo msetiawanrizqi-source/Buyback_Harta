@@ -1507,6 +1507,26 @@ class FilamentDashboardTest extends TestCase
             ->assertCanSeeTableRecords([$misTransaction, $retailTransaction]);
 
         $this->assertSame(
+            [
+                'transaction_number',
+                'department.department_name',
+                'channel.channel_name',
+                'creator.full_name',
+                'received_date',
+                'letter_number',
+                'items_count',
+                'transaction_status',
+            ],
+            array_keys($table->instance()->getTable()->getColumns()),
+        );
+        $this->assertSame('Detail', $table->instance()->getTable()->getActionsColumnLabel());
+        $table
+            ->assertTableColumnExists('department.department_name')
+            ->assertTableColumnStateSet('department.department_name', 'MIS', record: $misTransaction)
+            ->assertTableColumnStateSet('department.department_name', 'Retail', record: $retailTransaction)
+            ->assertTableActionExists('viewDetails');
+
+        $this->assertSame(
             ['stale', 'department_id', 'channel_id', 'created_by', 'transaction_status', 'received_date'],
             array_keys($table->instance()->getTable()->getFilters(withHidden: true)),
         );
@@ -1715,6 +1735,11 @@ class FilamentDashboardTest extends TestCase
         );
 
         $historyFilters = Livewire::test(RecentBuybackTransactions::class);
+        $historyFilters->assertTableColumnStateSet(
+            'department.department_name',
+            'Business Operation',
+            record: $misTransaction,
+        );
         $this->assertSame(
             ['stale', 'department_id', 'channel_id', 'created_by', 'transaction_status', 'received_date'],
             array_keys($historyFilters->instance()->getTable()->getFilters(withHidden: true)),

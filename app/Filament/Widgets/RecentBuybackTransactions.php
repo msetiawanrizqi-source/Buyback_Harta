@@ -42,7 +42,7 @@ class RecentBuybackTransactions extends BaseWidget
             ->searchPlaceholder('Cari nomor transaksi, channel, atau nomor surat')
             ->query(
                 $transactions
-                    ->with(['channel', 'creator.department'])
+                    ->with(['department', 'channel', 'creator.department'])
                     ->withCount('items')
                     ->withCount([
                         'items as pending_items_count' => fn (Builder $query): Builder => $query
@@ -63,10 +63,18 @@ class RecentBuybackTransactions extends BaseWidget
                     ->label('Nomor Transaksi')
                     ->placeholder('Belum dibuat')
                     ->searchable(),
+                TextColumn::make('department.department_name')
+                    ->label('Departemen')
+                    ->state(fn (BuybackTransaction $record): ?string => $record->department?->department_name
+                        ?? $record->creator?->department?->department_name)
+                    ->placeholder('-'),
                 TextColumn::make('channel.channel_name')
                     ->label('Channel')
                     ->placeholder('-')
                     ->searchable(),
+                TextColumn::make('creator.full_name')
+                    ->label('Pelaksana')
+                    ->placeholder('-'),
                 TextColumn::make('received_date')
                     ->label('Tanggal Penerimaan')
                     ->date('d M Y')
@@ -97,9 +105,6 @@ class RecentBuybackTransactions extends BaseWidget
                         $record->transaction_status,
                     ))
                     ->badge(),
-                TextColumn::make('creator.full_name')
-                    ->label('Pelaksana')
-                    ->placeholder('-'),
             ])
             ->filters([
                 Filter::make('stale')
@@ -174,6 +179,7 @@ class RecentBuybackTransactions extends BaseWidget
                             fn (Builder $query, string $date): Builder => $query->whereDate('received_date', '<=', $date),
                         )),
             ])
+            ->actionsColumnLabel('Detail')
             ->actions([
                 Action::make('viewDetails')
                     ->label('Lihat detail')
