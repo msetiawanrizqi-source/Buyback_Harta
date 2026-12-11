@@ -102,6 +102,47 @@ class RecentBuybackTransactions extends BaseWidget
                     ->placeholder('-'),
             ])
             ->filters([
+                Filter::make('stale')
+                    ->label('Tertunda 24 jam')
+                    ->query(fn (Builder $query): Builder => $query->stale()),
+                SelectFilter::make('department_id')
+                    ->label('Departemen')
+                    ->options(fn (): array => $this->recentTransactionDepartmentOptions())
+                    ->query(function (Builder $query, array $data): Builder {
+                        $departmentId = $data['value'] ?? null;
+
+                        if (blank($departmentId)) {
+                            return $query;
+                        }
+
+                        return $query->where(function (Builder $query) use ($departmentId): void {
+                            $query->where('department_id', $departmentId)
+                                ->orWhere(function (Builder $query) use ($departmentId): void {
+                                    $query->whereNull('department_id')
+                                        ->whereHas(
+                                            'creator',
+                                            fn (Builder $query): Builder => $query
+                                                ->where('department_id', $departmentId),
+                                        );
+                                });
+                        });
+                    }),
+                SelectFilter::make('channel_id')
+                    ->label('Channel')
+                    ->options(fn (): array => $this->recentTransactionChannelOptions())
+                    ->query(function (Builder $query, array $data): Builder {
+                        $channelId = $data['value'] ?? null;
+
+                        if (blank($channelId)) {
+                            return $query;
+                        }
+
+                        if (! array_key_exists((int) $channelId, $this->recentTransactionChannelOptions())) {
+                            return $query->whereKey([]);
+                        }
+
+                        return $query->where('channel_id', $channelId);
+                    }),
                 SelectFilter::make('created_by')
                     ->label('Pelaksana')
                     ->options(function (): array {
@@ -121,9 +162,6 @@ class RecentBuybackTransactions extends BaseWidget
                     ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null)
                         ? $query
                         : $query->where('created_by', $data['value'])),
-                Filter::make('stale')
-                    ->label('Tertunda lebih dari 24 jam')
-                    ->query(fn (Builder $query): Builder => $query->stale()),
                 SelectFilter::make('transaction_status')
                     ->label('Status')
                     ->options(BuybackTransaction::transactionStatusFilterOptions())
@@ -131,7 +169,7 @@ class RecentBuybackTransactions extends BaseWidget
                         $data['value'] ?? null,
                     )),
                 Filter::make('received_date')
-                    ->label('Tanggal penerimaan')
+                    ->label('Tanggal')
                     ->form([
                         DatePicker::make('from')
                             ->label('Dari tanggal'),
@@ -158,5 +196,59 @@ class RecentBuybackTransactions extends BaseWidget
             ])
             ->defaultSort('received_date', 'desc')
             ->paginated(false);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function recentTransactionDepartmentOptions(): array
+    {
+        $options = $this->dashboardDepartmentOptions();
+
+        if (! $this->isDashboardAdministrator()) {
+            $departmentId = auth()->user()?->department_id;
+
+            if (blank($departmentId)) {
+                return [];
+            }
+
+            return array_intersect_key($options, [(int) $departmentId => true]);
+        }
+
+        $selectedDepartmentId = $this->dashboardDepartmentFilterId();
+
+        if ($selectedDepartmentId === null) {
+            return $options;
+        }
+
+        return array_intersect_key($options, [$selectedDepartmentId => true]);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function recentTransactionChannelOptions(): array
+    {
+        $selectedDepartmentId = $this->getTableFilterState('department_id')['value'] ?? null;
+
+        if (blank($selectedDepartmentId)) {
+            $selectedDepartmentId = $this->dashboardDepartmentFilterId();
+        }
+
+        if (blank($selectedDepartmentId) || ! array_key_exists(
+            (int) $selectedDepartmentId,
+            $this->recentTransactionDepartmentOptions(),
+        )) {
+            return [];
+        }
+
+        $options = $this->dashboardChannelOptions($selectedDepartmentId);
+        $selectedDashboardChannelId = $this->filters['channel_id'] ?? null;
+
+        if (filled($selectedDashboardChannelId)) {
+            return array_intersect_key($options, [(int) $selectedDashboardChannelId => true]);
+        }
+
+        return $options;
     }
 }

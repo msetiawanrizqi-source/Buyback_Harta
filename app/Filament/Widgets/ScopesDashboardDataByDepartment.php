@@ -108,16 +108,18 @@ trait ScopesDashboardDataByDepartment
 
         return Department::query()
             ->where('status', 'active')
-            ->whereDoesntHave('users', function (Builder $usersQuery) use ($roleTable): void {
-                $usersQuery->where(function (Builder $userQuery) use ($roleTable): void {
-                    $userQuery
-                        ->whereHas('roles', fn (Builder $rolesQuery): Builder => $rolesQuery
-                            ->where("{$roleTable}.status", 'active')
-                            ->whereIn("{$roleTable}.name", self::DASHBOARD_ADMIN_ROLE_NAMES))
-                        ->orWhereHas('role', fn (Builder $roleQuery): Builder => $roleQuery
-                            ->where('status', 'active')
-                            ->whereIn('role_name', self::DASHBOARD_ADMIN_ROLE_NAMES));
-                });
+            ->where(function (Builder $departmentQuery) use ($roleTable): void {
+                $departmentQuery
+                    ->whereDoesntHave('users')
+                    ->orWhereHas('users', function (Builder $usersQuery) use ($roleTable): void {
+                        $usersQuery
+                            ->whereDoesntHave('roles', fn (Builder $rolesQuery): Builder => $rolesQuery
+                                ->where("{$roleTable}.status", 'active')
+                                ->whereIn("{$roleTable}.name", self::DASHBOARD_ADMIN_ROLE_NAMES))
+                            ->whereDoesntHave('role', fn (Builder $roleQuery): Builder => $roleQuery
+                                ->where('status', 'active')
+                                ->whereIn('role_name', self::DASHBOARD_ADMIN_ROLE_NAMES));
+                    });
             })
             ->orderBy('department_name')
             ->pluck('department_name', 'department_id')

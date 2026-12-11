@@ -1498,13 +1498,34 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('Belum Diperiksa');
 
         $table = Livewire::test(RecentBuybackTransactions::class)
+            ->assertTableFilterVisible('stale')
+            ->assertTableFilterVisible('department_id')
+            ->assertTableFilterVisible('channel_id')
             ->assertTableFilterVisible('created_by')
+            ->assertTableFilterVisible('transaction_status')
+            ->assertTableFilterVisible('received_date')
             ->assertCanSeeTableRecords([$misTransaction, $retailTransaction]);
 
         $this->assertSame(
-            ['created_by', 'stale', 'transaction_status', 'received_date'],
+            ['stale', 'department_id', 'channel_id', 'created_by', 'transaction_status', 'received_date'],
             array_keys($table->instance()->getTable()->getFilters(withHidden: true)),
         );
+        $this->assertSame(
+            ['Tertunda 24 jam', 'Departemen', 'Channel', 'Pelaksana', 'Status', 'Tanggal'],
+            array_values(array_map(
+                fn ($filter): ?string => $filter->getLabel(),
+                $table->instance()->getTable()->getFilters(withHidden: true),
+            )),
+        );
+        $this->assertSame(
+            ['Dari tanggal', 'Sampai tanggal'],
+            array_map(
+                fn ($field): ?string => $field->getLabel(),
+                $table->instance()->getTable()->getFilter('received_date')->getFormSchema(),
+            ),
+        );
+        $this->assertSame([], $table->instance()->getTable()->getFilter('department_id')->getOptions());
+        $this->assertSame([], $table->instance()->getTable()->getFilter('channel_id')->getOptions());
         $this->assertSame([], $table->instance()->getTable()->getFilter('created_by')->getOptions());
 
         Livewire::test(RecentBuybackTransactions::class, [
@@ -1545,6 +1566,23 @@ class FilamentDashboardTest extends TestCase
             'department_id' => $legacyAdministratorDepartment->department_id,
             'role_id' => $legacyAdminRole->role_id,
         ]);
+        $mixedDepartment = Department::query()->create([
+            'department_name' => 'Operations with Admin',
+            'status' => 'active',
+        ]);
+        $mixedAdmin = $this->createUser('inactive');
+        $mixedAdmin->update(['department_id' => $mixedDepartment->department_id]);
+        $operatorLegacyRole = Role::query()->firstOrCreate(
+            ['role_name' => 'Dashboard Operator'],
+            ['status' => 'active'],
+        );
+        $operatorAccessRole = AccessRole::findOrCreate('Dashboard Operator', 'web');
+        $operator = $this->createUser('mixed-operator');
+        $operator->update([
+            'department_id' => $mixedDepartment->department_id,
+            'role_id' => $operatorLegacyRole->role_id,
+        ]);
+        $operator->syncRoles($operatorAccessRole);
 
         $misChannelId = DB::table('channels')->insertGetId([
             'channel_name' => 'Dashboard MIS Channel',
@@ -1605,6 +1643,24 @@ class FilamentDashboardTest extends TestCase
             ->assertFormFieldIsVisible('department_id', 'filtersForm')
             ->assertFormFieldIsVisible('channel_id', 'filtersForm')
             ->assertFormFieldIsDisabled('channel_id', 'filtersForm');
+        Livewire::test(Dashboard::class, [
+            'filters' => [
+                'department_id' => $administratorDepartment->department_id,
+                'channel_id' => $misChannelId,
+            ],
+        ])
+            ->assertSet('filters.department_id', null)
+            ->assertSet('filters.channel_id', null);
+        $monitoringFields = $dashboardFilters->instance()->getFiltersForm()->getFlatFields(withHidden: true);
+        $this->assertSame(['department_id', 'channel_id'], array_keys($monitoringFields));
+        $this->assertSame(
+            ['Departemen', 'Channel'],
+            array_values(array_map(
+                fn ($field): ?string => $field->getLabel(),
+                $monitoringFields,
+            )),
+        );
+        $this->assertArrayNotHasKey('stale', $dashboardFilters->get('filters') ?? []);
         $dashboardFilters->assertFormFieldExists(
             'department_id',
             'filtersForm',
@@ -1617,7 +1673,8 @@ class FilamentDashboardTest extends TestCase
                     $field->getOptions(),
                 )
                 && array_key_exists($mis->department_id, $field->getOptions())
-                && array_key_exists($retail->department_id, $field->getOptions()),
+                && array_key_exists($retail->department_id, $field->getOptions())
+                && array_key_exists($mixedDepartment->department_id, $field->getOptions()),
         );
         $dashboardFilters->assertFormFieldExists(
             'channel_id',
@@ -1626,6 +1683,7 @@ class FilamentDashboardTest extends TestCase
         );
         $dashboardFilters->set('filters.department_id', $mis->department_id);
         $dashboardFilters->assertFormFieldIsEnabled('channel_id', 'filtersForm');
+        $dashboardFilters->assertSee('Business Operation');
         $dashboardFilters->assertFormFieldExists(
             'channel_id',
             'filtersForm',
@@ -1652,6 +1710,48 @@ class FilamentDashboardTest extends TestCase
                 $retailChannelId => 'Dashboard Retail Channel',
             ],
         );
+
+        $historyFilters = Livewire::test(RecentBuybackTransactions::class);
+        $this->assertSame(
+            ['stale', 'department_id', 'channel_id', 'created_by', 'transaction_status', 'received_date'],
+            array_keys($historyFilters->instance()->getTable()->getFilters(withHidden: true)),
+        );
+        $departmentOptions = $historyFilters->instance()->getTable()->getFilter('department_id')->getOptions();
+        $this->assertSame('Business Operation', $departmentOptions[$mis->department_id]);
+        $this->assertSame('Retail', $departmentOptions[$retail->department_id]);
+        $this->assertSame('Operations with Admin', $departmentOptions[$mixedDepartment->department_id]);
+        $this->assertArrayNotHasKey($administratorDepartment->department_id, $departmentOptions);
+        $this->assertArrayNotHasKey($legacyAdministratorDepartment->department_id, $departmentOptions);
+        $this->assertSame([], $historyFilters->instance()->getTable()->getFilter('channel_id')->getOptions());
+        $historyFilters->filterTable('department_id', $mis->department_id);
+        $this->assertSame(
+            [$misChannelId => 'Dashboard MIS Channel'],
+            $historyFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $historyFilters
+            ->filterTable('channel_id', $misChannelId)
+            ->assertCanSeeTableRecords([$misTransaction])
+            ->assertCanNotSeeTableRecords([$retailTransaction]);
+
+        $historyWithDashboardScope = Livewire::test(RecentBuybackTransactions::class, [
+            'filters' => [
+                'department_id' => $retail->department_id,
+                'channel_id' => $retailChannelId,
+            ],
+        ]);
+        $this->assertSame(
+            [$retail->department_id => 'Retail'],
+            $historyWithDashboardScope->instance()->getTable()->getFilter('department_id')->getOptions(),
+        );
+        $this->assertSame(
+            [$retailChannelId => 'Dashboard Retail Channel'],
+            $historyWithDashboardScope->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $historyWithDashboardScope
+            ->filterTable('department_id', $retail->department_id)
+            ->filterTable('channel_id', $retailChannelId)
+            ->assertCanSeeTableRecords([$retailTransaction])
+            ->assertCanNotSeeTableRecords([$misTransaction]);
 
         Livewire::test(BuybackStats::class, [
             'filters' => [
@@ -1768,6 +1868,15 @@ class FilamentDashboardTest extends TestCase
                     $misChannelId => 'Dashboard MIS Channel',
                 ],
             );
+        $operatorHistoryFilters = Livewire::test(RecentBuybackTransactions::class);
+        $this->assertSame(
+            [$mis->department_id => 'Business Operation'],
+            $operatorHistoryFilters->instance()->getTable()->getFilter('department_id')->getOptions(),
+        );
+        $this->assertSame(
+            [$misChannelId => 'Dashboard MIS Channel'],
+            $operatorHistoryFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
 
         Livewire::test(BuybackStats::class, [
             'filters' => [
@@ -2270,7 +2379,21 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('BB-STALE-002')
             ->assertSee('BB-STALE-004')
             ->assertSee('BB-STALE-005')
-            ->assertSee('Tertunda (>24 jam)')
+            ->assertSee('Tertunda (>24 jam)');
+
+        $table = Livewire::test(RecentBuybackTransactions::class)
+            ->assertTableFilterVisible('stale')
+            ->assertTableFilterVisible('department_id')
+            ->assertTableFilterVisible('channel_id')
+            ->assertTableFilterVisible('created_by')
+            ->assertTableFilterVisible('transaction_status')
+            ->assertTableFilterVisible('received_date');
+        $this->assertSame(
+            ['stale', 'department_id', 'channel_id', 'created_by', 'transaction_status', 'received_date'],
+            array_keys($table->instance()->getTable()->getFilters(withHidden: true)),
+        );
+
+        Livewire::test(RecentBuybackTransactions::class)
             ->filterTable('stale', true)
             ->assertCountTableRecords(2)
             ->assertSee('BB-STALE-001')
@@ -3547,6 +3670,37 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('BB-20261015-001')
             ->assertSee('Selesai · 1 belum diperiksa · 1 ditolak')
             ->assertDontSee('Ringkasan QC');
+    }
+
+    public function test_dashboard_reception_action_requires_buyback_receive_permission(): void
+    {
+        $receiver = $this->createUser('active');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($receiver);
+        Livewire::test(Dashboard::class)
+            ->assertActionVisible('newTransaction')
+            ->assertSee(ReceiveBuybackTransaction::getUrl(), false);
+        $this->get(ReceiveBuybackTransaction::getUrl())->assertOk();
+
+        $viewer = $this->createUser('pending');
+        $legacyRole = Role::query()->create([
+            'role_name' => 'Dashboard Viewer',
+            'status' => 'active',
+        ]);
+        $dashboardRole = AccessRole::findOrCreate('Dashboard Viewer', 'web');
+        $dashboardRole->syncPermissions(['dashboard.view']);
+        $viewer->update([
+            'role_id' => $legacyRole->role_id,
+            'status' => 'active',
+        ]);
+        $viewer->syncRoles($dashboardRole);
+
+        $this->actingAs($viewer);
+        Livewire::test(Dashboard::class)
+            ->assertActionHidden('newTransaction')
+            ->assertDontSee(ReceiveBuybackTransaction::getUrl(), false);
+        $this->get(ReceiveBuybackTransaction::getUrl())->assertForbidden();
     }
 
     public function test_panel_resource_pages_redirect_guests_to_login(): void

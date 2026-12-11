@@ -16,7 +16,9 @@ use Filament\Pages\Dashboard\Concerns\HasFiltersForm;
 
 class Dashboard extends BaseDashboard
 {
-    use HasFiltersForm;
+    use HasFiltersForm {
+        mountHasFilters as protected mountDashboardFilters;
+    }
     use ScopesDashboardDataByDepartment;
 
     protected static ?string $title = 'Dashboard Buyback';
@@ -26,6 +28,32 @@ class Dashboard extends BaseDashboard
     public function mount(): void
     {
         abort_unless(auth()->user()?->can('dashboard.view'), 403);
+    }
+
+    public function mountHasFilters(): void
+    {
+        $this->mountDashboardFilters();
+        $this->resetInvalidDashboardDepartmentFilter();
+    }
+
+    public function updatedFilters(): void
+    {
+        $this->resetInvalidDashboardDepartmentFilter();
+    }
+
+    private function resetInvalidDashboardDepartmentFilter(): void
+    {
+        $departmentId = $this->filters['department_id'] ?? null;
+
+        if (
+            ! $this->isDashboardAdministrator()
+            || blank($departmentId)
+            || array_key_exists((int) $departmentId, $this->dashboardDepartmentOptions())
+        ) {
+            return;
+        }
+
+        unset($this->filters['department_id'], $this->filters['channel_id']);
     }
 
     public function filtersForm(Form $form): Form
@@ -39,6 +67,7 @@ class Dashboard extends BaseDashboard
                             ->options(fn (): array => $this->dashboardDepartmentOptions())
                             ->placeholder('Semua departemen')
                             ->searchable()
+                            ->preload()
                             ->native(false)
                             ->live()
                             ->afterStateUpdated(fn (Set $set): mixed => $set('channel_id', null))
@@ -52,6 +81,7 @@ class Dashboard extends BaseDashboard
                                 && blank($get('department_id')))
                             ->placeholder('Semua channel')
                             ->searchable()
+                            ->preload()
                             ->native(false)
                             ->helperText(fn (Get $get): ?string => $this->isDashboardAdministrator()
                                 && blank($get('department_id'))
@@ -89,6 +119,7 @@ class Dashboard extends BaseDashboard
                 ->label('Informasi Penerimaan')
                 ->icon('heroicon-o-plus')
                 ->color('primary')
+                ->visible(fn (): bool => auth()->user()?->can('buyback.receive') ?? false)
                 ->url(ReceiveBuybackTransaction::getUrl()),
         ];
     }
