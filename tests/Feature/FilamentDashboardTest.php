@@ -15,6 +15,7 @@ use App\Filament\Resources\BuybackItemResource;
 use App\Filament\Resources\BuybackItemResource\Pages\ListBuybackItems;
 use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
 use App\Filament\Resources\GoldTypeResource\Pages\CreateGoldType;
+use App\Filament\Resources\GoldTypeResource\Pages\ListGoldTypes;
 use App\Filament\Resources\PartnerResource\Pages\CreatePartner;
 use App\Filament\Resources\PartnerResource\Pages\EditPartner;
 use App\Filament\Resources\PartnerResource\Pages\ListPartners;
@@ -33,6 +34,7 @@ use App\Models\BuybackTransaction;
 use App\Models\Channel;
 use App\Models\ChannelDepartment;
 use App\Models\Department;
+use App\Models\GoldType;
 use App\Models\InspectionRecommendation;
 use App\Models\Printer;
 use App\Models\Role;
@@ -125,15 +127,39 @@ class FilamentDashboardTest extends TestCase
         $this->get('/admin/gold-products')->assertNotFound();
     }
 
-    public function test_gold_type_list_does_not_show_product_count_column(): void
+    public function test_gold_type_list_hides_view_and_keeps_create_and_edit_actions(): void
     {
         $user = $this->createUser('active');
+        $goldType = GoldType::query()->create([
+            'type_name' => 'Test Gold Type',
+            'status' => 'active',
+        ]);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        $this->actingAs($user)
-            ->get('/admin/gold-types')
+        $this->actingAs($user);
+
+        $this->get('/admin/gold-types')
             ->assertOk()
             ->assertDontSee('Produk');
+
+        Livewire::test(ListGoldTypes::class)
+            ->assertSee('New gold type')
+            ->assertActionExists('create')
+            ->assertCanSeeTableRecords([$goldType])
+            ->assertTableActionDoesNotExist('view')
+            ->assertTableActionExists('edit')
+            ->mountTableAction('edit', $goldType)
+            ->setTableActionData([
+                'type_name' => 'Updated Gold Type',
+            ])
+            ->callMountedTableAction()
+            ->assertHasNoTableActionErrors();
+
+        $this->assertDatabaseHas('gold_types', [
+            'gold_type_id' => $goldType->gold_type_id,
+            'type_name' => 'Updated Gold Type',
+        ]);
+        $this->get('/admin/gold-types/create')->assertOk();
     }
 
     public function test_permission_seeder_preserves_legacy_gold_product_permissions_and_assignments(): void
