@@ -1497,6 +1497,22 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('Total Barang Terverifikasi')
             ->assertDontSee('Belum Diperiksa');
 
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Dashboard QC',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'gold_type_id');
+        DB::table('buyback_items')->insert([
+            'transaction_id' => $retailTransaction->transaction_id,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'BB-ADMIN-QC-ITEM',
+            'item_status' => 'rejected',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
         $table = Livewire::test(RecentBuybackTransactions::class)
             ->assertTableFilterVisible('stale')
             ->assertTableFilterVisible('department_id')
@@ -1509,21 +1525,43 @@ class FilamentDashboardTest extends TestCase
         $this->assertSame(
             [
                 'transaction_number',
-                'department.department_name',
+                'department_name',
                 'channel.channel_name',
                 'creator.full_name',
                 'received_date',
                 'letter_number',
                 'items_count',
                 'transaction_status',
+                'workflow_delay',
+                'rejected_items_count',
             ],
             array_keys($table->instance()->getTable()->getColumns()),
         );
+        $this->assertSame(
+            [
+                'Nomor Transaksi',
+                'Departemen',
+                'Channel',
+                'Pelaksana',
+                'Tanggal Penerimaan',
+                'Nomor Surat',
+                'Jumlah Barang',
+                'Status',
+                'Peringatan',
+                'Catatan QC',
+            ],
+            array_values(array_map(
+                fn ($column): ?string => $column->getLabel(),
+                $table->instance()->getTable()->getColumns(),
+            )),
+        );
         $this->assertSame('Detail', $table->instance()->getTable()->getActionsColumnLabel());
         $table
-            ->assertTableColumnExists('department.department_name')
-            ->assertTableColumnStateSet('department.department_name', 'MIS', record: $misTransaction)
-            ->assertTableColumnStateSet('department.department_name', 'Retail', record: $retailTransaction)
+            ->assertTableColumnExists('department_name')
+            ->assertTableColumnStateSet('department_name', 'MIS', record: $misTransaction)
+            ->assertTableColumnStateSet('department_name', 'Retail', record: $retailTransaction)
+            ->assertTableColumnStateSet('rejected_items_count', 1, record: $retailTransaction->getKey())
+            ->assertSee('1 barang ditolak')
             ->assertTableActionExists('viewDetails');
 
         $this->assertSame(
@@ -1736,7 +1774,7 @@ class FilamentDashboardTest extends TestCase
 
         $historyFilters = Livewire::test(RecentBuybackTransactions::class);
         $historyFilters->assertTableColumnStateSet(
-            'department.department_name',
+            'department_name',
             'Business Operation',
             record: $misTransaction,
         );
@@ -2010,8 +2048,68 @@ class FilamentDashboardTest extends TestCase
             ->assertTableColumnVisible('department_name')
             ->assertTableFilterVisible('department_id')
             ->assertTableColumnStateSet('department_name', $user->department->department_name, record: $activeTransactions->first())
+            ->assertTableColumnStateSet('creator.full_name', $user->full_name, record: $activeTransactions->first())
             ->assertSee('Menunggu Verifikasi')
             ->assertSee('Sedang Diproses');
+        $this->assertSame(
+            [
+                'transaction_number',
+                'department_name',
+                'channel.channel_name',
+                'creator.full_name',
+                'received_date',
+                'letter_number',
+                'items_count',
+                'transaction_status',
+                'workflow_delay',
+                'rejected_items_count',
+            ],
+            array_keys($activeTransactionsPage->instance()->getTable()->getColumns()),
+        );
+        $this->assertSame(
+            [
+                'Nomor Transaksi',
+                'Departemen',
+                'Channel',
+                'Pelaksana',
+                'Tanggal Penerimaan',
+                'Nomor Surat',
+                'Jumlah Barang',
+                'Status',
+                'Peringatan',
+                'Catatan QC',
+            ],
+            array_values(array_map(
+                fn ($column): ?string => $column->getLabel(),
+                $activeTransactionsPage->instance()->getTable()->getColumns(),
+            )),
+        );
+        $this->assertSame('Detail', $activeTransactionsPage->instance()->getTable()->getActionsColumnLabel());
+        $this->assertSame(
+            ['stale', 'department_id', 'channel_id', 'created_by', 'transaction_status', 'received_date'],
+            array_keys($activeTransactionsPage->instance()->getTable()->getFilters(withHidden: true)),
+        );
+        $this->assertSame(
+            [
+                'Tertunda lebih dari 24 jam',
+                'Departemen',
+                'Channel',
+                'Pelaksana',
+                'Status',
+                'Tanggal',
+            ],
+            array_values(array_map(
+                fn ($filter): ?string => $filter->getLabel(),
+                $activeTransactionsPage->instance()->getTable()->getFilters(withHidden: true),
+            )),
+        );
+        $this->assertSame(
+            ['Dari tanggal', 'Sampai tanggal'],
+            array_map(
+                fn ($field): ?string => $field->getLabel(),
+                $activeTransactionsPage->instance()->getTable()->getFilter('received_date')->getFormSchema(),
+            ),
+        );
         $this->assertSame(
             ['received' => 'Menunggu Verifikasi', 'in_progress' => 'Sedang Diproses'],
             $activeTransactionsPage->instance()->getTable()->getFilter('transaction_status')->getOptions(),
@@ -2020,7 +2118,7 @@ class FilamentDashboardTest extends TestCase
         $this->assertSame('Buyback Selesai', BuybackItemResource::getNavigationLabel());
         $this->assertSame('Transaksi Buyback Selesai', BuybackItemResource::getPluralModelLabel());
 
-        Livewire::test(ListBuybackItems::class)
+        $completedTransactionsPage = Livewire::test(ListBuybackItems::class)
             ->assertCanSeeTableRecords($completedTransactions)
             ->assertCanNotSeeTableRecords($activeTransactions)
             ->assertSee('Transaksi Buyback Selesai')
@@ -2028,18 +2126,69 @@ class FilamentDashboardTest extends TestCase
             ->assertTableColumnVisible('department_name')
             ->assertTableFilterVisible('department_id')
             ->assertTableColumnStateSet('department_name', $user->department->department_name, record: $completedTransactions->first())
+            ->assertTableColumnStateSet('creator.full_name', $user->full_name, record: $completedTransactions->first())
             ->assertSeeInOrder([
-                'Nomor transaksi',
-                'Channel',
+                'Nomor Transaksi',
                 'Departemen',
-                'Tanggal penerimaan',
-                'Nomor surat',
-                'Jumlah barang',
+                'Channel',
+                'Pelaksana',
+                'Tanggal Penerimaan',
+                'Nomor Surat',
+                'Jumlah Barang',
                 'Status',
                 'Catatan QC',
             ])
-            ->assertDontSee('Pelaksana')
             ->assertSee('Lihat detail');
+        $this->assertSame(
+            [
+                'transaction_number',
+                'department_name',
+                'channel.channel_name',
+                'creator.full_name',
+                'received_date',
+                'letter_number',
+                'items_count',
+                'transaction_status',
+                'rejected_items_count',
+            ],
+            array_keys($completedTransactionsPage->instance()->getTable()->getColumns()),
+        );
+        $this->assertSame(
+            [
+                'Nomor Transaksi',
+                'Departemen',
+                'Channel',
+                'Pelaksana',
+                'Tanggal Penerimaan',
+                'Nomor Surat',
+                'Jumlah Barang',
+                'Status',
+                'Catatan QC',
+            ],
+            array_values(array_map(
+                fn ($column): ?string => $column->getLabel(),
+                $completedTransactionsPage->instance()->getTable()->getColumns(),
+            )),
+        );
+        $this->assertSame('Detail', $completedTransactionsPage->instance()->getTable()->getActionsColumnLabel());
+        $this->assertSame(
+            ['department_id', 'channel_id', 'created_by', 'received_date'],
+            array_keys($completedTransactionsPage->instance()->getTable()->getFilters(withHidden: true)),
+        );
+        $this->assertSame(
+            ['Departemen', 'Channel', 'Pelaksana', 'Tanggal'],
+            array_values(array_map(
+                fn ($filter): ?string => $filter->getLabel(),
+                $completedTransactionsPage->instance()->getTable()->getFilters(withHidden: true),
+            )),
+        );
+        $this->assertSame(
+            ['Dari tanggal', 'Sampai tanggal'],
+            array_map(
+                fn ($field): ?string => $field->getLabel(),
+                $completedTransactionsPage->instance()->getTable()->getFilter('received_date')->getFormSchema(),
+            ),
+        );
 
         Livewire::test(RecentBuybackTransactions::class)
             ->assertCanSeeTableRecords($transactions)
@@ -2089,6 +2238,7 @@ class FilamentDashboardTest extends TestCase
             'status' => 'active',
         ]);
         $operator = $this->createUser('active');
+        $operator->update(['full_name' => 'MIS Operator']);
         $legacyOperatorRole = Role::query()->firstOrCreate(
             ['role_name' => 'Operator BB'],
             ['status' => 'active'],
@@ -2104,18 +2254,53 @@ class FilamentDashboardTest extends TestCase
         $retailUser = $this->createUser('inactive');
         $retailUser->update([
             'department_id' => $retail->department_id,
+            'full_name' => 'Retail Operator',
             'status' => 'active',
         ]);
+        $administratorDepartment = Department::query()->create([
+            'department_name' => 'MIS Admin Only',
+            'status' => 'active',
+        ]);
+        $departmentAdministrator = User::query()->create([
+            'department_id' => $administratorDepartment->department_id,
+            'role_id' => Role::query()->where('role_name', 'Administrator')->value('role_id'),
+            'full_name' => 'MIS Department Administrator',
+            'email' => 'mis.department.admin@example.test',
+            'password_hash' => 'test-password',
+            'status' => 'active',
+        ]);
+        $departmentAdministrator->assignRole('Administrator');
         $channelId = DB::table('channels')->insertGetId([
             'channel_name' => 'Completed Department Scope',
             'status' => 'active',
             'created_at' => now(),
             'updated_at' => now(),
         ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, $mis->department_id);
+        $this->assignChannelToDepartment($channelId, $retail->department_id);
+        $retailOnlyChannelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Retail-only Channel',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'channel_id');
+        $this->assignChannelToDepartment($retailOnlyChannelId, $retail->department_id);
         $ownCompleted = $this->createDashboardTransaction($operator, $channelId, 'BB-MIS-DONE', 'completed');
         $otherCompleted = $this->createDashboardTransaction($retailUser, $channelId, 'BB-RETAIL-DONE', 'completed');
         $ownActive = $this->createDashboardTransaction($operator, $channelId, 'BB-MIS-ACTIVE', 'received');
         $otherActive = $this->createDashboardTransaction($retailUser, $channelId, 'BB-RETAIL-ACTIVE', 'received');
+        $retailOnlyTransaction = $this->createDashboardTransaction(
+            $retailUser,
+            $retailOnlyChannelId,
+            'BB-RETAIL-CHANNEL-ONLY',
+            'received',
+        );
+        $retailOnlyCompleted = $this->createDashboardTransaction(
+            $retailUser,
+            $retailOnlyChannelId,
+            'BB-RETAIL-CHANNEL-COMPLETED',
+            'completed',
+        );
         $departmentAssignedActive = $this->createDashboardTransaction(
             $operator,
             $channelId,
@@ -2127,6 +2312,24 @@ class FilamentDashboardTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($operator);
 
+        $operatorTransactionFilters = Livewire::test(ListBuybackTransactions::class);
+        $this->assertSame(
+            [$channelId => 'Completed Department Scope'],
+            $operatorTransactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $this->assertSame(
+            [$operator->user_id => 'MIS Operator'],
+            $operatorTransactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
+        );
+        $operatorCompletedFilters = Livewire::test(ListBuybackItems::class);
+        $this->assertSame(
+            [$channelId => 'Completed Department Scope'],
+            $operatorCompletedFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $this->assertSame(
+            [$operator->user_id => 'MIS Operator'],
+            $operatorCompletedFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
+        );
         Livewire::test(ListBuybackItems::class)
             ->assertTableColumnHidden('department_name')
             ->assertTableFilterHidden('department_id')
@@ -2161,6 +2364,88 @@ class FilamentDashboardTest extends TestCase
         $admin = $this->createUser('pending');
         $admin->update(['status' => 'active']);
         $this->actingAs($admin);
+
+        $transactionFilters = Livewire::test(ListBuybackTransactions::class);
+        $this->assertSame(
+            [$mis->department_id => 'MIS', $retail->department_id => 'Retail'],
+            $transactionFilters->instance()->getTable()->getFilter('department_id')->getOptions(),
+        );
+        $this->assertArrayNotHasKey(
+            $administratorDepartment->department_id,
+            $transactionFilters->instance()->getTable()->getFilter('department_id')->getOptions(),
+        );
+        $this->assertSame(
+            [
+                $channelId => 'Completed Department Scope',
+                $retailOnlyChannelId => 'Retail-only Channel',
+            ],
+            $transactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $this->assertSame(
+            [$operator->user_id => 'MIS Operator', $retailUser->user_id => 'Retail Operator'],
+            $transactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
+        );
+        $transactionFilters->filterTable('department_id', $mis->department_id);
+        $this->assertSame(
+            [$channelId => 'Completed Department Scope'],
+            $transactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $transactionFilters->filterTable('department_id', $retail->department_id);
+        $this->assertSame(
+            [
+                $channelId => 'Completed Department Scope',
+                $retailOnlyChannelId => 'Retail-only Channel',
+            ],
+            $transactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $transactionFilters->filterTable('channel_id', $retailOnlyChannelId);
+        $this->assertSame(
+            [$retailUser->user_id => 'Retail Operator'],
+            $transactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
+        );
+        $transactionFilters
+            ->assertCanSeeTableRecords([$retailOnlyTransaction])
+            ->assertCanNotSeeTableRecords([$otherActive, $departmentAssignedActive])
+            ->filterTable('created_by', $retailUser->user_id)
+            ->assertCanSeeTableRecords([$retailOnlyTransaction])
+            ->assertCanNotSeeTableRecords([$otherActive]);
+
+        $completedTransactionFilters = Livewire::test(ListBuybackItems::class);
+        $this->assertSame(
+            [$mis->department_id => 'MIS', $retail->department_id => 'Retail'],
+            $completedTransactionFilters->instance()->getTable()->getFilter('department_id')->getOptions(),
+        );
+        $this->assertArrayNotHasKey(
+            $administratorDepartment->department_id,
+            $completedTransactionFilters->instance()->getTable()->getFilter('department_id')->getOptions(),
+        );
+        $this->assertSame(
+            [
+                $channelId => 'Completed Department Scope',
+                $retailOnlyChannelId => 'Retail-only Channel',
+            ],
+            $completedTransactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $this->assertSame(
+            [$operator->user_id => 'MIS Operator', $retailUser->user_id => 'Retail Operator'],
+            $completedTransactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
+        );
+        $completedTransactionFilters->filterTable('department_id', $mis->department_id);
+        $this->assertSame(
+            [$channelId => 'Completed Department Scope'],
+            $completedTransactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $completedTransactionFilters->filterTable('department_id', $retail->department_id);
+        $completedTransactionFilters->filterTable('channel_id', $retailOnlyChannelId)
+            ->assertCanSeeTableRecords([$retailOnlyCompleted])
+            ->assertCanNotSeeTableRecords([$otherCompleted]);
+        $this->assertSame(
+            [$retailUser->user_id => 'Retail Operator'],
+            $completedTransactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
+        );
+        $completedTransactionFilters
+            ->filterTable('created_by', $retailUser->user_id)
+            ->assertCanSeeTableRecords([$retailOnlyCompleted]);
 
         Livewire::test(ListBuybackItems::class)
             ->assertCanSeeTableRecords([$ownCompleted, $otherCompleted])
@@ -2213,13 +2498,23 @@ class FilamentDashboardTest extends TestCase
         $channelIds = [];
 
         foreach (['Completed Date A', 'Completed Date B'] as $channelName) {
-            $channelIds[] = DB::table('channels')->insertGetId([
+            $channelId = DB::table('channels')->insertGetId([
                 'channel_name' => $channelName,
                 'status' => 'active',
                 'created_at' => $now,
                 'updated_at' => $now,
             ], 'channel_id');
+            $channelIds[] = $channelId;
+            $this->assignChannelToDepartment($channelId, (int) $user->department_id);
         }
+        $legacyOperatorRole = Role::query()->firstOrCreate(
+            ['role_name' => 'Completed Filter Operator'],
+            ['status' => 'active'],
+        );
+        $operatorRole = AccessRole::findOrCreate('Completed Filter Operator', 'web');
+        $operatorRole->syncPermissions(['items.view']);
+        $user->update(['role_id' => $legacyOperatorRole->role_id]);
+        $user->syncRoles($operatorRole);
 
         $todayTransaction = $this->createDashboardTransaction(
             $user,
@@ -2422,6 +2717,13 @@ class FilamentDashboardTest extends TestCase
             ->assertTableFilterVisible('created_by')
             ->assertTableFilterVisible('transaction_status')
             ->assertTableFilterVisible('received_date');
+        $table
+            ->assertTableColumnExists('workflow_delay')
+            ->assertTableColumnStateSet(
+                'workflow_delay',
+                'Tertunda (>24 jam)',
+                record: $transactions->firstWhere('transaction_number', 'BB-STALE-001'),
+            );
         $this->assertSame(
             ['stale', 'department_id', 'channel_id', 'created_by', 'transaction_status', 'received_date'],
             array_keys($table->instance()->getTable()->getFilters(withHidden: true)),
@@ -2439,6 +2741,8 @@ class FilamentDashboardTest extends TestCase
         Livewire::test(ListBuybackTransactions::class)
             ->assertSee('BB-STALE-001')
             ->assertSee('BB-STALE-002')
+            ->assertSee('BB-STALE-004')
+            ->assertSee('BB-STALE-005')
             ->assertDontSee('BB-STALE-003')
             ->assertSee('Tertunda (>24 jam)')
             ->filterTable('stale', true)

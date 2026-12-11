@@ -49,10 +49,14 @@ class RecentBuybackTransactions extends BaseWidget
                             ->where('item_status', 'pending'),
                     ])
                     ->withCount([
-                        'items as rejected_items_count' => fn (Builder $query): Builder => $query->whereHas(
+                        'items as rejected_inspections_count' => fn (Builder $query): Builder => $query->whereHas(
                             'inspection',
                             fn (Builder $query): Builder => $query->where('result_status', 'rejected'),
                         ),
+                    ])
+                    ->withCount([
+                        'items as rejected_items_count' => fn (Builder $query): Builder => $query
+                            ->where('item_status', 'rejected'),
                     ])
                     ->orderByDesc('received_date')
                     ->orderByDesc('transaction_id')
@@ -63,7 +67,7 @@ class RecentBuybackTransactions extends BaseWidget
                     ->label('Nomor Transaksi')
                     ->placeholder('Belum dibuat')
                     ->searchable(),
-                TextColumn::make('department.department_name')
+                TextColumn::make('department_name')
                     ->label('Departemen')
                     ->state(fn (BuybackTransaction $record): ?string => $record->department?->department_name
                         ?? $record->creator?->department?->department_name)
@@ -94,8 +98,8 @@ class RecentBuybackTransactions extends BaseWidget
                         $record->pending_items_count > 0
                             ? " · {$record->pending_items_count} belum diperiksa"
                             : '',
-                        $record->rejected_items_count > 0
-                            ? " · {$record->rejected_items_count} ditolak"
+                        $record->rejected_inspections_count > 0
+                            ? " · {$record->rejected_inspections_count} ditolak"
                             : '',
                         $record->isWorkflowStale()
                             ? ' · Tertunda (>24 jam)'
@@ -105,6 +109,22 @@ class RecentBuybackTransactions extends BaseWidget
                         $record->transaction_status,
                     ))
                     ->badge(),
+                TextColumn::make('workflow_delay')
+                    ->label('Peringatan')
+                    ->state(fn (BuybackTransaction $record): ?string => $record->isWorkflowStale()
+                        ? 'Tertunda (>24 jam)'
+                        : null)
+                    ->placeholder('—')
+                    ->badge()
+                    ->color('danger'),
+                TextColumn::make('rejected_items_count')
+                    ->label('Catatan QC')
+                    ->formatStateUsing(fn (int $state): ?string => $state > 0 ? "{$state} barang ditolak" : null)
+                    ->placeholder('—')
+                    ->badge()
+                    ->color(fn (BuybackTransaction $record): string => (int) $record->rejected_items_count > 0
+                        ? 'danger'
+                        : 'gray'),
             ])
             ->filters([
                 Filter::make('stale')

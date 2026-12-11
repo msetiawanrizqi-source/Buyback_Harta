@@ -10,7 +10,9 @@ use App\Filament\Resources\BuybackTransactionResource\Pages;
 use App\Filament\Resources\Concerns\AuthorizesFilamentResource;
 use App\Filament\Resources\Concerns\ScopesBuybackTransactionsByDepartment;
 use App\Models\BuybackTransaction;
+use App\Models\Channel;
 use App\Models\Department;
+use App\Models\User;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -24,6 +26,7 @@ use Filament\Support\Enums\FontWeight;
 use Filament\Tables\Actions\Action;
 use Filament\Tables\Actions\DeleteAction;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -171,13 +174,10 @@ class BuybackTransactionResource extends Resource
             )
             ->columns([
                 TextColumn::make('transaction_number')
-                    ->label('Nomor transaksi')
+                    ->label('Nomor Transaksi')
                     ->weight(FontWeight::SemiBold)
                     ->placeholder('Belum dibuat')
                     ->searchable()
-                    ->sortable(),
-                TextColumn::make('channel.channel_name')
-                    ->label('Channel')
                     ->sortable(),
                 TextColumn::make('department_name')
                     ->label('Departemen')
@@ -185,15 +185,21 @@ class BuybackTransactionResource extends Resource
                         ?? $record->creator?->department?->department_name)
                     ->placeholder('—')
                     ->visible(fn (): bool => static::isBuybackTransactionAdministrator()),
+                TextColumn::make('channel.channel_name')
+                    ->label('Channel')
+                    ->sortable(),
+                TextColumn::make('creator.full_name')
+                    ->label('Pelaksana')
+                    ->placeholder('—'),
                 TextColumn::make('received_date')
-                    ->label('Tanggal penerimaan')
+                    ->label('Tanggal Penerimaan')
                     ->date('d M Y')
                     ->sortable(),
                 TextColumn::make('letter_number')
-                    ->label('Nomor surat')
+                    ->label('Nomor Surat')
                     ->searchable(),
                 TextColumn::make('items_count')
-                    ->label('Jumlah barang')
+                    ->label('Jumlah Barang')
                     ->numeric()
                     ->suffix(' barang'),
                 TextColumn::make('transaction_status')
@@ -224,6 +230,50 @@ class BuybackTransactionResource extends Resource
                 Filter::make('stale')
                     ->label('Tertunda lebih dari 24 jam')
                     ->query(fn (Builder $query): Builder => $query->stale()),
+                SelectFilter::make('department_id')
+                    ->label('Departemen')
+                    ->options(fn (): array => static::buybackDepartmentFilterOptions())
+                    ->searchable()
+                    ->preload()
+                    ->visible(fn (): bool => static::isBuybackTransactionAdministrator())
+                    ->query(function (Builder $query, array $data): Builder {
+                        $departmentId = $data['value'] ?? null;
+
+                        if (blank($departmentId)) {
+                            return $query;
+                        }
+
+                        if (! array_key_exists((int) $departmentId, static::buybackDepartmentFilterOptions())) {
+                            return $query->whereKey([]);
+                        }
+
+                        return static::filterBuybackTransactionsByDepartment($query, $departmentId);
+                    }),
+                SelectFilter::make('channel_id')
+                    ->label('Channel')
+                    ->options(fn (HasTable $livewire): array => static::buybackChannelFilterOptions($livewire))
+                    ->searchable()
+                    ->preload()
+                    ->query(function (Builder $query, array $data, HasTable $livewire): Builder {
+                        $channelId = $data['value'] ?? null;
+
+                        if (blank($channelId)) {
+                            return $query;
+                        }
+
+                        if (! array_key_exists((int) $channelId, static::buybackChannelFilterOptions($livewire))) {
+                            return $query->whereKey([]);
+                        }
+
+                        return $query->where('channel_id', $channelId);
+                    }),
+                SelectFilter::make('created_by')
+                    ->label('Pelaksana')
+                    ->options(fn (HasTable $livewire): array => static::buybackPerformerFilterOptions($livewire))
+                    ->searchable()
+                    ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null)
+                        ? $query
+                        : $query->where('created_by', $data['value'])),
                 SelectFilter::make('transaction_status')
                     ->label('Status')
                     ->options(array_diff_key(
@@ -233,26 +283,8 @@ class BuybackTransactionResource extends Resource
                     ->query(fn (Builder $query, array $data): Builder => $query->filterByTransactionStatus(
                         $data['value'] ?? null,
                     )),
-                SelectFilter::make('channel_id')
-                    ->label('Channel')
-                    ->relationship('channel', 'channel_name')
-                    ->searchable()
-                    ->preload(),
-                SelectFilter::make('department_id')
-                    ->label('Departemen')
-                    ->options(fn (): array => Department::query()
-                        ->orderBy('department_name')
-                        ->pluck('department_name', 'department_id')
-                        ->all())
-                    ->searchable()
-                    ->preload()
-                    ->visible(fn (): bool => static::isBuybackTransactionAdministrator())
-                    ->query(fn (Builder $query, array $data): Builder => static::filterBuybackTransactionsByDepartment(
-                        $query,
-                        $data['value'] ?? null,
-                    )),
                 Filter::make('received_date')
-                    ->label('Tanggal penerimaan')
+                    ->label('Tanggal')
                     ->form([
                         DatePicker::make('from')
                             ->label('Dari tanggal'),
@@ -269,6 +301,7 @@ class BuybackTransactionResource extends Resource
                             fn (Builder $query, string $date): Builder => $query->whereDate('received_date', '<=', $date),
                         )),
             ])
+            ->actionsColumnLabel('Detail')
             ->actions([
                 Action::make('continueInspection')
                     ->label('Lanjutkan')
@@ -308,6 +341,110 @@ class BuybackTransactionResource extends Resource
             'index' => Pages\ListBuybackTransactions::route('/'),
             'edit' => Pages\EditBuybackTransaction::route('/{record}/edit'),
         ];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private static function buybackDepartmentFilterOptions(): array
+    {
+        $roleTable = config('permission.table_names.roles');
+
+        return Department::query()
+            ->where('status', 'active')
+            ->where(function (Builder $departmentQuery) use ($roleTable): void {
+                $departmentQuery
+                    ->whereDoesntHave('users')
+                    ->orWhereHas('users', function (Builder $usersQuery) use ($roleTable): void {
+                        $usersQuery
+                            ->whereDoesntHave('roles', fn (Builder $rolesQuery): Builder => $rolesQuery
+                                ->where("{$roleTable}.status", 'active')
+                                ->whereIn("{$roleTable}.name", ['Admin', 'Administrator']))
+                            ->whereDoesntHave('role', fn (Builder $roleQuery): Builder => $roleQuery
+                                ->where('status', 'active')
+                                ->whereIn('role_name', ['Admin', 'Administrator']));
+                    });
+            })
+            ->orderBy('department_name')
+            ->pluck('department_name', 'department_id')
+            ->all();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private static function buybackChannelFilterOptions(HasTable $livewire): array
+    {
+        $departmentOptions = static::buybackDepartmentFilterOptions();
+
+        if (static::isBuybackTransactionAdministrator()) {
+            $selectedDepartmentId = $livewire->getTableFilterState('department_id')['value'] ?? null;
+
+            if (filled($selectedDepartmentId)) {
+                if (! array_key_exists((int) $selectedDepartmentId, $departmentOptions)) {
+                    return [];
+                }
+
+                $departmentIds = [(int) $selectedDepartmentId];
+            } else {
+                $departmentIds = array_map('intval', array_keys($departmentOptions));
+            }
+        } else {
+            $departmentId = auth()->user()?->department_id;
+
+            if (blank($departmentId)) {
+                return [];
+            }
+
+            $departmentIds = [(int) $departmentId];
+        }
+
+        if ($departmentIds === []) {
+            return [];
+        }
+
+        return Channel::query()
+            ->where('status', 'active')
+            ->whereHas('departments', fn (Builder $query): Builder => $query
+                ->whereIn('departments.department_id', $departmentIds)
+                ->where('departments.status', 'active')
+                ->where('channel_department.status', 'active'))
+            ->orderBy('channel_name')
+            ->pluck('channel_name', 'channel_id')
+            ->all();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private static function buybackPerformerFilterOptions(HasTable $livewire): array
+    {
+        $transactions = static::getEloquentQuery();
+        $departmentId = $livewire->getTableFilterState('department_id')['value'] ?? null;
+
+        if (filled($departmentId)) {
+            if (! array_key_exists((int) $departmentId, static::buybackDepartmentFilterOptions())) {
+                return [];
+            }
+
+            $transactions = static::filterBuybackTransactionsByDepartment($transactions, $departmentId);
+        }
+
+        $channelId = $livewire->getTableFilterState('channel_id')['value'] ?? null;
+
+        if (filled($channelId)) {
+            if (! array_key_exists((int) $channelId, static::buybackChannelFilterOptions($livewire))) {
+                return [];
+            }
+
+            $transactions->where('channel_id', $channelId);
+        }
+
+        return User::query()
+            ->whereIn('user_id', $transactions->select('created_by')->distinct())
+            ->orderBy('full_name')
+            ->pluck('full_name', 'user_id')
+            ->all();
     }
 
     private static function continuationUrl(BuybackTransaction $record): ?string
