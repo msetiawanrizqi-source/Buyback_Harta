@@ -35,7 +35,7 @@ class WeightDiscrepancies extends BaseWidget
             ->query(
                 $this->scopeDashboardQueryToDepartment(
                     BuybackItem::query(),
-                    'transaction.creator',
+                    'transaction',
                 )
                     ->select('buyback_items.*')
                     ->join('inspections', 'inspections.item_id', '=', 'buyback_items.item_id')

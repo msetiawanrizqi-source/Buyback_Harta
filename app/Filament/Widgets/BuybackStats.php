@@ -5,11 +5,13 @@ namespace App\Filament\Widgets;
 use App\Models\BuybackItem;
 use App\Models\BuybackTransaction;
 use App\Models\Inspection;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class BuybackStats extends BaseWidget
 {
+    use InteractsWithPageFilters;
     use ScopesDashboardDataByDepartment;
 
     protected static bool $isLazy = false;
@@ -20,16 +22,19 @@ class BuybackStats extends BaseWidget
     {
         $transactions = $this->scopeDashboardQueryToDepartment(
             BuybackTransaction::query(),
-            'creator',
+            null,
         );
+        $transactions = $this->scopeDashboardQueryToChannel($transactions, null);
         $items = $this->scopeDashboardQueryToDepartment(
             BuybackItem::query(),
-            'transaction.creator',
+            'transaction',
         );
+        $items = $this->scopeDashboardQueryToChannel($items, 'transaction');
         $inspections = $this->scopeDashboardQueryToDepartment(
             Inspection::query(),
-            'item.transaction.creator',
+            'item.transaction',
         );
+        $inspections = $this->scopeDashboardQueryToChannel($inspections, 'item.transaction');
         $rejectedItemCount = (clone $inspections)
             ->where('result_status', 'rejected')
             ->count();

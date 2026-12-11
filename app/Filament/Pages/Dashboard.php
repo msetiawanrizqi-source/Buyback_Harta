@@ -4,11 +4,21 @@ namespace App\Filament\Pages;
 
 use App\Filament\Widgets\BuybackStats;
 use App\Filament\Widgets\RecentBuybackTransactions;
+use App\Filament\Widgets\ScopesDashboardDataByDepartment;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Section;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Form;
+use Filament\Forms\Get;
+use Filament\Forms\Set;
 use Filament\Pages\Dashboard as BaseDashboard;
+use Filament\Pages\Dashboard\Concerns\HasFiltersForm;
 
 class Dashboard extends BaseDashboard
 {
+    use HasFiltersForm;
+    use ScopesDashboardDataByDepartment;
+
     protected static ?string $title = 'Dashboard Buyback';
 
     protected static string $view = 'filament.pages.dashboard';
@@ -16,6 +26,45 @@ class Dashboard extends BaseDashboard
     public function mount(): void
     {
         abort_unless(auth()->user()?->can('dashboard.view'), 403);
+    }
+
+    public function filtersForm(Form $form): Form
+    {
+        return $form
+            ->schema([
+                Section::make('Filter monitoring')
+                    ->schema([
+                        Select::make('department_id')
+                            ->label('Departemen')
+                            ->options(fn (): array => $this->dashboardDepartmentOptions())
+                            ->placeholder('Semua departemen')
+                            ->searchable()
+                            ->native(false)
+                            ->live()
+                            ->afterStateUpdated(fn (Set $set): mixed => $set('channel_id', null))
+                            ->visible(fn (): bool => $this->isDashboardAdministrator()),
+                        Select::make('channel_id')
+                            ->label('Channel')
+                            ->options(fn (Get $get): array => $this->dashboardChannelOptions(
+                                $get('department_id'),
+                            ))
+                            ->placeholder('Semua channel')
+                            ->searchable()
+                            ->native(false)
+                            ->helperText(fn (Get $get): ?string => $this->isDashboardAdministrator()
+                                && blank($get('department_id'))
+                                ? 'Pilih channel untuk seluruh departemen, atau pilih departemen untuk membatasi daftar channel.'
+                                : null),
+                    ])
+                    ->columns(2),
+            ])
+            ->statePath('filters')
+            ->live();
+    }
+
+    public function persistsFiltersInSession(): bool
+    {
+        return false;
     }
 
     public function getWidgets(): array

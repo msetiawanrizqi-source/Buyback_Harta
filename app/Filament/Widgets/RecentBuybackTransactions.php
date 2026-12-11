@@ -4,20 +4,20 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Pages\BuybackTransactionDetails;
 use App\Models\BuybackTransaction;
-use App\Models\Department;
 use App\Models\User;
 use Filament\Forms\Components\DatePicker;
 use Filament\Tables\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\TableWidget as BaseWidget;
 use Illuminate\Database\Eloquent\Builder;
 
 class RecentBuybackTransactions extends BaseWidget
 {
+    use InteractsWithPageFilters;
     use ScopesDashboardDataByDepartment;
 
     protected static bool $isLazy = false;
@@ -32,8 +32,9 @@ class RecentBuybackTransactions extends BaseWidget
     {
         $transactions = $this->scopeDashboardQueryToDepartment(
             BuybackTransaction::query(),
-            'creator',
+            null,
         );
+        $transactions = $this->scopeDashboardQueryToChannel($transactions, null);
 
         return $table
             ->recordAction(null)
@@ -101,35 +102,12 @@ class RecentBuybackTransactions extends BaseWidget
                     ->placeholder('-'),
             ])
             ->filters([
-                SelectFilter::make('department_id')
-                    ->label('Departemen')
-                    ->options(fn (): array => Department::query()
-                        ->orderBy('department_name')
-                        ->pluck('department_name', 'department_id')
-                        ->all())
-                    ->query(function (Builder $query, array $data): Builder {
-                        $departmentId = $data['value'] ?? null;
-
-                        return blank($departmentId)
-                            ? $query
-                            : $query->whereHas(
-                                'creator',
-                                fn (Builder $creatorQuery): Builder => $creatorQuery->where(
-                                    'department_id',
-                                    $departmentId,
-                                ),
-                            );
-                    })
-                    ->visible(fn (): bool => $this->isDashboardAdministrator()),
                 SelectFilter::make('created_by')
                     ->label('Pelaksana')
-                    ->options(function (HasTable $livewire): array {
-                        $user = auth()->user();
-                        $departmentId = $this->isDashboardAdministrator()
-                            ? $livewire->getTableFilterState('department_id')['value'] ?? null
-                            : $user?->department_id;
+                    ->options(function (): array {
+                        $departmentId = $this->dashboardDepartmentFilterId();
 
-                        if (blank($departmentId)) {
+                        if ($departmentId === null || $departmentId < 1) {
                             return [];
                         }
 
@@ -152,11 +130,6 @@ class RecentBuybackTransactions extends BaseWidget
                     ->query(fn (Builder $query, array $data): Builder => $query->filterByTransactionStatus(
                         $data['value'] ?? null,
                     )),
-                SelectFilter::make('channel_id')
-                    ->label('Channel')
-                    ->relationship('channel', 'channel_name')
-                    ->searchable()
-                    ->preload(),
                 Filter::make('received_date')
                     ->label('Tanggal penerimaan')
                     ->form([

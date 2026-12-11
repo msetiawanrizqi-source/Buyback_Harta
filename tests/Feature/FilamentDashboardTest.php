@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Pages\BuybackItemDetails;
 use App\Filament\Pages\BuybackTransactionDetails;
 use App\Filament\Pages\CompleteBuyback;
+use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\InspectBuyback;
 use App\Filament\Pages\InspectionRecommendationsPage;
 use App\Filament\Pages\ManualInspectionChecklistPage;
@@ -995,6 +996,9 @@ class FilamentDashboardTest extends TestCase
                 'updated_at' => $now,
             ], 'channel_id');
         }
+        foreach ($channelIds as $channelId) {
+            $this->assignChannelToDepartment($channelId, (int) $user->department_id);
+        }
 
         $transactions = [];
 
@@ -1044,10 +1048,14 @@ class FilamentDashboardTest extends TestCase
             ->assertCountTableRecords(1)
             ->assertCanSeeTableRecords([$transactions[1]]);
 
-        Livewire::test(RecentBuybackTransactions::class)
-            ->filterTable('channel_id', $channelIds[1])
-            ->assertCountTableRecords(1)
-            ->assertCanSeeTableRecords([$transactions[1]]);
+        Livewire::test(RecentBuybackTransactions::class, [
+            'filters' => [
+                'department_id' => $user->department_id,
+                'channel_id' => $channelIds[1],
+            ],
+        ])
+            ->assertSee('BB-RECENT-01')
+            ->assertDontSee('BB-RECENT-08');
     }
 
     public function test_weight_discrepancy_widget_only_shows_items_above_the_tolerance(): void
@@ -1146,6 +1154,9 @@ class FilamentDashboardTest extends TestCase
                 'updated_at' => $now,
             ], 'channel_id');
         }
+        foreach ($channelIds as $channelId) {
+            $this->assignChannelToDepartment($channelId, (int) $user->department_id);
+        }
 
         $transactionIds = [];
 
@@ -1217,11 +1228,14 @@ class FilamentDashboardTest extends TestCase
             ->whereIn('transaction_id', $transactionIds)
             ->get();
 
-        Livewire::test(RecentBuybackTransactions::class)
-            ->assertCanSeeTableRecords($transactions)
-            ->filterTable('channel_id', $channelIds[0])
-            ->assertCanSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[0])])
-            ->assertCanNotSeeTableRecords([$transactions->firstWhere('transaction_id', $transactionIds[1])]);
+        Livewire::test(RecentBuybackTransactions::class, [
+            'filters' => [
+                'department_id' => $user->department_id,
+                'channel_id' => $channelIds[0],
+            ],
+        ])
+            ->assertSee('BB-MONITOR-001')
+            ->assertDontSee('BB-MONITOR-002');
 
         Livewire::test(RecentBuybackTransactions::class)
             ->filterTable('created_by', $user->user_id)
@@ -1279,6 +1293,7 @@ class FilamentDashboardTest extends TestCase
             'created_at' => $now,
             'updated_at' => $now,
         ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, $mis->department_id);
         $misTransaction = $this->createDashboardTransaction(
             $operator,
             $channelId,
@@ -1364,7 +1379,6 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('Belum Diperiksa');
 
         $table = Livewire::test(RecentBuybackTransactions::class)
-            ->assertTableFilterHidden('department_id')
             ->assertTableFilterVisible('created_by')
             ->assertCanSeeTableRecords([$misTransaction])
             ->assertCanNotSeeTableRecords([$retailTransaction]);
@@ -1381,9 +1395,42 @@ class FilamentDashboardTest extends TestCase
         $this->get('/admin')
             ->assertOk()
             ->assertSee('BB-DASH-MIS')
+            ->assertSee('Channel')
             ->assertDontSee('BB-DASH-RETAIL')
             ->assertDontSee('DASH-RETAIL-ITEM')
             ->assertDontSee('Rekap Selisih Berat QR vs QC (di atas 0,010 g)');
+        Livewire::test(Dashboard::class)
+            ->assertFormFieldIsHidden('department_id', 'filtersForm')
+            ->assertFormFieldIsVisible('channel_id', 'filtersForm');
+
+        Livewire::test(BuybackStats::class, [
+            'filters' => [
+                'department_id' => $retail->department_id,
+                'channel_id' => $channelId,
+            ],
+        ])
+            ->assertSeeInOrder([
+                'Total Transaksi',
+                '1',
+                'Menunggu Verifikasi',
+                '1',
+                'Transaksi Tertunda',
+                '0',
+                'Sedang Diproses',
+                '0',
+                'Barang Ditolak',
+                '0',
+                'Selesai',
+                '0',
+            ]);
+        Livewire::test(RecentBuybackTransactions::class, [
+            'filters' => [
+                'department_id' => $retail->department_id,
+                'channel_id' => $channelId,
+            ],
+        ])
+            ->assertSee('BB-DASH-MIS')
+            ->assertDontSee('BB-DASH-RETAIL');
     }
 
     public function test_dashboard_administrators_see_all_departments_and_filter_performers_by_department(): void
@@ -1414,6 +1461,8 @@ class FilamentDashboardTest extends TestCase
             'created_at' => $now,
             'updated_at' => $now,
         ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, $mis->department_id);
+        $this->assignChannelToDepartment($channelId, $retail->department_id);
         $misTransaction = $this->createDashboardTransaction(
             $misUser,
             $channelId,
@@ -1449,25 +1498,264 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('Belum Diperiksa');
 
         $table = Livewire::test(RecentBuybackTransactions::class)
-            ->assertTableFilterVisible('department_id')
             ->assertTableFilterVisible('created_by')
             ->assertCanSeeTableRecords([$misTransaction, $retailTransaction]);
 
         $this->assertSame(
-            ['department_id', 'created_by'],
-            array_slice(array_keys($table->instance()->getTable()->getFilters(withHidden: true)), 0, 2),
+            ['created_by', 'stale', 'transaction_status', 'received_date'],
+            array_keys($table->instance()->getTable()->getFilters(withHidden: true)),
         );
         $this->assertSame([], $table->instance()->getTable()->getFilter('created_by')->getOptions());
 
-        $misTable = $table
-            ->filterTable('department_id', $mis->department_id)
-            ->assertCanSeeTableRecords([$misTransaction])
-            ->assertCanNotSeeTableRecords([$retailTransaction]);
+        Livewire::test(RecentBuybackTransactions::class, [
+            'filters' => ['department_id' => $mis->department_id, 'channel_id' => null],
+        ])
+            ->assertSee('BB-ADMIN-MIS')
+            ->assertDontSee('BB-ADMIN-RETAIL');
+    }
 
-        $this->assertSame(
-            [$misUser->user_id],
-            array_keys($misTable->instance()->getTable()->getFilter('created_by')->getOptions()),
+    public function test_dashboard_department_and_channel_filters_reactively_scope_statistics_and_history(): void
+    {
+        $now = now();
+        $mis = Department::query()->create([
+            'department_name' => 'MIS',
+            'status' => 'active',
+        ]);
+        $retail = Department::query()->create([
+            'department_name' => 'Retail',
+            'status' => 'active',
+        ]);
+        $admin = $this->createUser('active');
+
+        $misChannelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Dashboard MIS Channel',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $retailChannelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Dashboard Retail Channel',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $inactiveChannelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Dashboard Inactive Channel',
+            'status' => 'inactive',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $inactiveMappingChannelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Dashboard Inactive Mapping Channel',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $this->assignChannelToDepartment($misChannelId, $mis->department_id);
+        $this->assignChannelToDepartment($retailChannelId, $retail->department_id);
+        $this->assignChannelToDepartment($inactiveChannelId, $mis->department_id);
+        $this->assignChannelToDepartment($inactiveMappingChannelId, $mis->department_id);
+        DB::table('channel_department')
+            ->where('channel_id', $inactiveMappingChannelId)
+            ->update(['status' => 'inactive']);
+
+        $misTransaction = $this->createDashboardTransaction(
+            $admin,
+            $misChannelId,
+            'BB-FILTER-MIS',
+            'received',
         );
+        $misTransaction->update(['department_id' => $mis->department_id]);
+        $retailTransaction = $this->createDashboardTransaction(
+            $admin,
+            $retailChannelId,
+            'BB-FILTER-RETAIL',
+            'completed',
+        );
+        $retailTransaction->update(['department_id' => $retail->department_id]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin);
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertSee('Filter monitoring')
+            ->assertSee('Departemen')
+            ->assertSee('Channel');
+        $dashboardFilters = Livewire::test(Dashboard::class)
+            ->assertFormFieldIsVisible('department_id', 'filtersForm')
+            ->assertFormFieldIsVisible('channel_id', 'filtersForm');
+        $dashboardFilters->assertFormFieldExists(
+            'channel_id',
+            'filtersForm',
+            fn (Select $field): bool => $field->getOptions() === [
+                $misChannelId => 'Dashboard MIS Channel',
+                $retailChannelId => 'Dashboard Retail Channel',
+            ],
+        );
+        $dashboardFilters->set('filters.department_id', $mis->department_id);
+        $dashboardFilters->assertFormFieldExists(
+            'channel_id',
+            'filtersForm',
+            fn (Select $field): bool => $field->getOptions() === [
+                $misChannelId => 'Dashboard MIS Channel',
+            ],
+        );
+        $dashboardFilters
+            ->set('filters.channel_id', $misChannelId)
+            ->set('filters.department_id', $retail->department_id);
+        $this->assertNull($dashboardFilters->get('filters.channel_id'));
+        $dashboardFilters->assertFormFieldExists(
+            'channel_id',
+            'filtersForm',
+            fn (Select $field): bool => $field->getOptions() === [
+                $retailChannelId => 'Dashboard Retail Channel',
+            ],
+        );
+
+        Livewire::test(BuybackStats::class, [
+            'filters' => [
+                'department_id' => $mis->department_id,
+                'channel_id' => $misChannelId,
+            ],
+        ])
+            ->assertSeeInOrder([
+                'Total Transaksi',
+                '1',
+                'Menunggu Verifikasi',
+                '1',
+                'Transaksi Tertunda',
+                '0',
+                'Sedang Diproses',
+                '0',
+                'Barang Ditolak',
+                '0',
+                'Selesai',
+                '0',
+            ]);
+        Livewire::test(RecentBuybackTransactions::class, [
+            'filters' => [
+                'department_id' => $mis->department_id,
+                'channel_id' => $misChannelId,
+            ],
+        ])
+            ->assertSee('BB-FILTER-MIS')
+            ->assertDontSee('BB-FILTER-RETAIL');
+
+        Livewire::test(BuybackStats::class, [
+            'filters' => [
+                'department_id' => $retail->department_id,
+                'channel_id' => $retailChannelId,
+            ],
+        ])->assertSeeInOrder([
+            'Total Transaksi',
+            '1',
+            'Menunggu Verifikasi',
+            '0',
+            'Transaksi Tertunda',
+            '0',
+            'Sedang Diproses',
+            '0',
+            'Barang Ditolak',
+            '0',
+            'Selesai',
+            '1',
+        ]);
+        Livewire::test(RecentBuybackTransactions::class, [
+            'filters' => [
+                'department_id' => $retail->department_id,
+                'channel_id' => $retailChannelId,
+            ],
+        ])->assertSee('BB-FILTER-RETAIL')
+            ->assertDontSee('BB-FILTER-MIS');
+
+        Livewire::test(BuybackStats::class, [
+            'filters' => [
+                'department_id' => $mis->department_id,
+                'channel_id' => $retailChannelId,
+            ],
+        ])->assertSeeInOrder([
+            'Total Transaksi',
+            '0',
+            'Menunggu Verifikasi',
+            '0',
+        ]);
+
+        Livewire::test(BuybackStats::class, [
+            'filters' => ['channel_id' => $retailChannelId],
+        ])->assertSeeInOrder([
+            'Total Transaksi',
+            '1',
+            'Menunggu Verifikasi',
+            '0',
+            'Transaksi Tertunda',
+            '0',
+            'Sedang Diproses',
+            '0',
+            'Barang Ditolak',
+            '0',
+            'Selesai',
+            '1',
+        ]);
+
+        $operator = $this->createUser('pending');
+        $operatorRole = Role::query()->firstOrCreate(
+            ['role_name' => 'Dashboard Operator'],
+            ['status' => 'active'],
+        );
+        $operatorAccessRole = AccessRole::findOrCreate('Dashboard Operator', 'web');
+        $operatorAccessRole->syncPermissions(['dashboard.view']);
+        $operator->update([
+            'department_id' => $mis->department_id,
+            'role_id' => $operatorRole->role_id,
+            'status' => 'active',
+        ]);
+        $operator->syncRoles($operatorAccessRole);
+        $this->actingAs($operator);
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertSee('Channel')
+            ->assertDontSee('BB-FILTER-RETAIL');
+        Livewire::test(Dashboard::class)
+            ->assertFormFieldIsHidden('department_id', 'filtersForm')
+            ->assertFormFieldIsVisible('channel_id', 'filtersForm')
+            ->assertFormFieldExists(
+                'channel_id',
+                'filtersForm',
+                fn (Select $field): bool => $field->getOptions() === [
+                    $misChannelId => 'Dashboard MIS Channel',
+                ],
+            );
+
+        Livewire::test(BuybackStats::class, [
+            'filters' => [
+                'department_id' => $retail->department_id,
+                'channel_id' => $misChannelId,
+            ],
+        ])
+            ->assertSeeInOrder([
+                'Total Transaksi',
+                '1',
+                'Menunggu Verifikasi',
+                '1',
+                'Transaksi Tertunda',
+                '0',
+                'Sedang Diproses',
+                '0',
+                'Barang Ditolak',
+                '0',
+                'Selesai',
+                '0',
+            ]);
+        Livewire::test(RecentBuybackTransactions::class, [
+            'filters' => [
+                'department_id' => $retail->department_id,
+                'channel_id' => $misChannelId,
+            ],
+        ])
+            ->assertSee('BB-FILTER-MIS')
+            ->assertDontSee('BB-FILTER-RETAIL');
     }
 
     public function test_transaction_status_labels_and_filters_cover_all_persisted_statuses(): void
