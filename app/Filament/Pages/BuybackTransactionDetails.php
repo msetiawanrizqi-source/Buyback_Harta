@@ -49,7 +49,7 @@ class BuybackTransactionDetails extends Page
                 'creator.department',
                 'items.goldType',
                 'items.inspection.inspector.department',
-                'items.inspection.details',
+                'items.inspection.details.checklist',
             ])
             ->withCount('items')
             ->findOrFail($this->transactionId);
@@ -61,6 +61,12 @@ class BuybackTransactionDetails extends Page
     #[Computed]
     public function activeRecommendations(): Collection
     {
+        $snapshots = $this->transaction->inspectionRecommendationsForHistory();
+
+        if ($snapshots !== null) {
+            return $snapshots;
+        }
+
         return InspectionRecommendation::query()
             ->where('is_active', true)
             ->orderBy('recommendation_id')

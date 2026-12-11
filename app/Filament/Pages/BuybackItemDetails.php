@@ -46,7 +46,7 @@ class BuybackItemDetails extends Page
                 'goldType',
                 'goldProduct',
                 'inspection.inspector.department',
-                'inspection.details',
+                'inspection.details.checklist',
             ])
             ->findOrFail($this->itemId);
     }

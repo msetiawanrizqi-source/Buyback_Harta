@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -43,6 +44,7 @@ class BuybackTransaction extends Model
         'channel_name_snapshot',
         'department_name_snapshot',
         'gold_type_name_snapshot',
+        'inspection_recommendations_snapshot',
         'created_by',
         'received_date',
         'letter_number',
@@ -54,6 +56,7 @@ class BuybackTransaction extends Model
     {
         return [
             'status_updated_at' => 'datetime',
+            'inspection_recommendations_snapshot' => 'array',
         ];
     }
 
@@ -70,6 +73,17 @@ class BuybackTransaction extends Model
             $transaction->gold_type_name_snapshot ??= GoldType::query()
                 ->whereKey($transaction->gold_type_id)
                 ->value('type_name');
+            $transaction->inspection_recommendations_snapshot ??= InspectionRecommendation::query()
+                ->where('is_active', true)
+                ->orderBy('recommendation_id')
+                ->get([
+                    'recommendation_id',
+                    'minimum_score',
+                    'maximum_score',
+                    'recommendation_text',
+                    'is_active',
+                ])
+                ->toArray();
         });
 
         static::updating(function (self $transaction): void {
@@ -109,6 +123,16 @@ class BuybackTransaction extends Model
     public function goldTypeNameForHistory(): ?string
     {
         return $this->gold_type_name_snapshot ?? $this->goldType?->type_name;
+    }
+
+    /**
+     * @return Collection<int, InspectionRecommendation>|null
+     */
+    public function inspectionRecommendationsForHistory(): ?Collection
+    {
+        return $this->inspection_recommendations_snapshot === null
+            ? null
+            : InspectionRecommendation::hydrate($this->inspection_recommendations_snapshot);
     }
 
     public function creator(): BelongsTo

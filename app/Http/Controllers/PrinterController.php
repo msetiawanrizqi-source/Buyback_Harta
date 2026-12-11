@@ -30,16 +30,19 @@ class PrinterController extends Controller
             'channel',
             'creator',
             'items.goldType',
-            'items.inspection.inspector',
-            'items.inspection.details',
+            'items.inspection.inspector.department',
+            'items.inspection.details.checklist',
         ]);
+
+        $recommendations = $transaction->inspectionRecommendationsForHistory()
+            ?? InspectionRecommendation::query()
+                ->where('is_active', true)
+                ->orderBy('recommendation_id')
+                ->get(['minimum_score', 'maximum_score', 'recommendation_text']);
 
         return view('filament.pages.buyback-transaction-receipt', [
             'transaction' => $transaction,
-            'recommendations' => InspectionRecommendation::query()
-                ->where('is_active', true)
-                ->orderBy('recommendation_id')
-                ->get(['minimum_score', 'maximum_score', 'recommendation_text']),
+            'recommendations' => $recommendations,
         ]);
     }
 

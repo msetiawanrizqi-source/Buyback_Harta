@@ -242,12 +242,9 @@
                         <div>
                             <strong>{{ $item->identification_code }}</strong>
                             <small>
-                                {{ \App\Models\BuybackTransaction::goldTypeLabel(
-                                    $item->goldTypeNameForHistory(),
-                                    null,
-                                ) ?? 'Jenis belum ditentukan' }}
+                                {{ $item->goldTypeLabelForHistory() ?? 'Jenis belum ditentukan' }}
                                 @if ($item->weight_snapshot !== null)
-                                    · {{ rtrim(rtrim(number_format((float) $item->weight_snapshot, 3, ',', '.'), '0'), ',') }} g
+                                    · {{ number_format((float) $item->weight_snapshot, 3, ',', '.') }} g
                                 @endif
                             </small>
                         </div>

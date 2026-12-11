@@ -346,9 +346,9 @@
     @php
         $items = $transaction->items->sortBy('item_id')->values();
         $inspectors = $items
-            ->map(fn ($item) => $item->inspection?->inspector)
+            ->map(fn ($item) => $item->inspection)
             ->filter()
-            ->unique('user_id')
+            ->unique(fn ($inspection) => $inspection->inspectorNameForHistory())
             ->values();
         $passedItems = $items
             ->filter(fn ($item): bool => $item->inspection?->result_status === 'approved')
@@ -401,23 +401,20 @@
         );
         $microSmallQcWeights = $microSmallItems->map(
             fn ($item): mixed => $item->inspection?->details
-                ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
                 ?->manual_value,
         )->filter(fn ($weight): bool => is_numeric($weight));
         $goldbarQcWeights = $goldbarItems->map(
             fn ($item): mixed => $item->inspection?->details
-                ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
                 ?->manual_value,
         )->filter(fn ($weight): bool => is_numeric($weight));
         $typeTotals = collect(['Micro Goldbar', 'Small Goldbar', 'Goldbar'])
             ->map(function (string $typeName) use ($items): array {
-                $typeItems = $items->filter(fn ($item): bool => \App\Models\BuybackTransaction::goldTypeLabel(
-                    $item->goldTypeNameForHistory(),
-                    null,
-                ) === $typeName);
+                $typeItems = $items->filter(fn ($item): bool => $item->goldTypeLabelForHistory() === $typeName);
                 $qcWeights = $typeItems->map(
                     fn ($item): mixed => $item->inspection?->details
-                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
                         ?->manual_value,
                 )->filter(fn ($weight): bool => is_numeric($weight));
 
@@ -478,15 +475,12 @@
                                             $skuNumber++;
                                         }
                                         $measuredWeight = $item->inspection?->details
-                                            ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                                            ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
                                         ?->manual_value;
                                         $displayItemCode = filled($item->ema_code_snapshot)
                                             ? $item->ema_code_snapshot
                                             : ($item->production_code_snapshot ?: $item->identification_code ?: 'Barang');
-                                        $displayType = \App\Models\BuybackTransaction::goldTypeLabel(
-                                            $item->goldTypeNameForHistory(),
-                                            null,
-                                        ) ?? '—';
+                                        $displayType = $item->goldTypeLabelForHistory() ?? '—';
                                         $weightDifference = is_numeric($item->weight_snapshot) && is_numeric($measuredWeight)
                                             ? \App\Filament\Widgets\WeightDiscrepancies::weightDifference($item)
                                             : null;
@@ -561,15 +555,12 @@
                                             $skuNumber++;
                                         }
                                         $measuredWeight = $item->inspection?->details
-                                            ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                                            ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
                                         ?->manual_value;
                                         $displayItemCode = filled($item->ema_code_snapshot)
                                             ? $item->ema_code_snapshot
                                             : ($item->production_code_snapshot ?: $item->identification_code ?: 'Barang');
-                                        $displayType = \App\Models\BuybackTransaction::goldTypeLabel(
-                                            $item->goldTypeNameForHistory(),
-                                            null,
-                                        ) ?? '—';
+                                        $displayType = $item->goldTypeLabelForHistory() ?? '—';
                                         $weightDifference = is_numeric($item->weight_snapshot) && is_numeric($measuredWeight)
                                             ? \App\Filament\Widgets\WeightDiscrepancies::weightDifference($item)
                                             : null;
@@ -679,7 +670,7 @@
                     <div class="document-signature">
                         <span>Pemeriksa</span>
                         <div class="document-signature-line"></div>
-                        <strong>{{ $inspector->full_name }}</strong>
+                        <strong>{{ $inspector->inspectorNameForHistory() ?? '—' }}</strong>
                     </div>
                 @empty
                     <div class="document-signature">

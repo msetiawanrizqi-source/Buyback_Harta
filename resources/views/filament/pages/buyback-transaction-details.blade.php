@@ -7,14 +7,11 @@
             'Small Goldbar',
             'Goldbar',
         ])->map(function (string $label) use ($items): array {
-            $typeItems = $items->filter(fn ($item): bool => \App\Models\BuybackTransaction::goldTypeLabel(
-                $item->goldTypeNameForHistory(),
-                null,
-            ) === $label);
+            $typeItems = $items->filter(fn ($item): bool => $item->goldTypeLabelForHistory() === $label);
             $totalWeight = $typeItems->sum(function ($item) use ($label): float {
                 $weight = $label === 'Goldbar'
                     ? $item->inspection?->details
-                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
                         ?->manual_value
                     : $item->weight_snapshot;
 
@@ -131,7 +128,7 @@
                             @foreach ($items as $index => $item)
                                 @php
                                     $manualWeight = $item->inspection?->details
-                                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas')
+                                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
                                         ?->manual_value;
                                     $weightDifference = is_numeric($item->weight_snapshot) && is_numeric($manualWeight)
                                         ? \App\Filament\Widgets\WeightDiscrepancies::weightDifference($item)
@@ -161,10 +158,7 @@
                                     </td>
                                     <td>
                                         <div class="buyback-detail-stacked">
-                                            <span>{{ \App\Models\BuybackTransaction::goldTypeLabel(
-                                                $item->goldTypeNameForHistory(),
-                                                null,
-                                            ) ?? '—' }}</span>
+                                            <span>{{ $item->goldTypeLabelForHistory() ?? '—' }}</span>
                                             <small>{{ $item->inspection?->inspected_at ? \Illuminate\Support\Carbon::parse($item->inspection->inspected_at)->format('d M Y H.i') : '—' }}</small>
                                         </div>
                                     </td>
@@ -220,19 +214,19 @@
                                                 <div>
                                                     @forelse ($item->inspection->details as $detail)
                                                         <span>
-                                                            <strong>{{ $detail->checklist_name_snapshot }}</strong>
+                                                            <strong>{{ $detail->checklistNameForHistory() ?? '—' }}</strong>
                                                             <span>
                                                                 @if (filled($detail->response_value))
                                                                     {{ $detail->response_value }}
                                                                 @elseif ($detail->manual_value !== null)
-                                                                    {{ $detail->manual_value }}{{ mb_strtolower(trim((string) $detail->checklist_name_snapshot)) === 'berat emas' ? ' g' : '' }}
+                                                                    {{ $detail->manual_value }}{{ mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas' ? ' g' : '' }}
                                                                 @else
                                                                     {{ $this->inspectionDetailValue($detail) }}
                                                                 @endif
                                                             </span>
-                                                            @if (is_numeric($detail->weight_percentage_snapshot))
+                                                            @if (is_numeric($detail->weightPercentageForHistory()))
                                                                 <small>
-                                                                    Bobot: {{ number_format((float) $detail->weight_percentage_snapshot, 2, ',', '.') }}%
+                                                                    Bobot: {{ number_format((float) $detail->weightPercentageForHistory(), 2, ',', '.') }}%
                                                                 </small>
                                                             @endif
                                                             @if (filled($detail->notes))

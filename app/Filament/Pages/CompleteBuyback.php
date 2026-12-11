@@ -61,7 +61,7 @@ class CompleteBuyback extends Page
     {
         return $this->transaction
             ->items()
-            ->with(['goldType', 'inspection.details'])
+            ->with(['goldType', 'inspection.details.checklist'])
             ->orderBy('item_id')
             ->get();
     }
@@ -91,7 +91,8 @@ class CompleteBuyback extends Page
                     $statusLabel,
                     $item->weight_snapshot,
                     $item->inspection?->details
-                        ->firstWhere('checklist_name_snapshot', 'Berat Emas')?->manual_value,
+                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
+                        ?->manual_value,
                 ]) && $this->matchesStatusFilter($this->statusFilter, $inspectionStatus);
             });
     }

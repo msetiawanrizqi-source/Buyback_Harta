@@ -235,10 +235,14 @@ class VerifyBuyback extends Page
 
         if (is_string($item)) {
             $this->barcodeWasRecognized = false;
+            $target = $this->transaction->itemTypeTargets()
+                ->where('gold_type_id', $product->gold_type_id)
+                ->first();
+            $goldTypeName = $target?->goldTypeNameForHistory() ?? $product->goldType?->type_name;
             $productTypeLabel = BuybackTransaction::goldTypeLabel(
-                $product->goldType?->type_name,
-                is_numeric($product->weight) ? (float) $product->weight : null,
-            ) ?? $product->goldType?->type_name ?? 'Jenis tidak diketahui';
+                $goldTypeName,
+                null,
+            ) ?? $goldTypeName ?? 'Jenis tidak diketahui';
             $this->scanStatus = "QR terdeteksi sebagai {$productTypeLabel}, tetapi jenis ini tidak sesuai dengan target penerimaan atau jumlah targetnya sudah terpenuhi. Periksa kembali QR dan target barang.";
 
             $this->dispatch(
@@ -270,10 +274,7 @@ class VerifyBuyback extends Page
 
         $item->load('goldType');
         $this->barcodeWasRecognized = true;
-        $typeLabel = BuybackTransaction::goldTypeLabel(
-            $item->goldTypeNameForHistory(),
-            null,
-        ) ?? 'Jenis belum ditentukan';
+        $typeLabel = $item->goldTypeLabelForHistory() ?? 'Jenis belum ditentukan';
         $this->scanStatus = "Barcode {$barcode} dikenali — {$typeLabel}.";
         $this->barcodeInput = '';
         unset($this->scannedItems);

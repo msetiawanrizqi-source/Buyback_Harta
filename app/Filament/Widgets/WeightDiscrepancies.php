@@ -4,7 +4,6 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Pages\BuybackItemDetails;
 use App\Models\BuybackItem;
-use App\Models\BuybackTransaction;
 use App\Models\InspectionDetail;
 use Filament\Tables\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
@@ -43,7 +42,7 @@ class WeightDiscrepancies extends BaseWidget
                     ->with([
                         'transaction.channel',
                         'goldType',
-                        'inspection.details',
+                        'inspection.details.checklist',
                     ])
                     ->whereNotNull('weight_snapshot')
                     ->whereRaw('LOWER(TRIM(inspection_details.checklist_name_snapshot)) = ?', ['berat emas'])
@@ -75,17 +74,14 @@ class WeightDiscrepancies extends BaseWidget
                             ->orWhere('identification_code', 'like', "%{$search}%"))),
                 TextColumn::make('gold_type_name_snapshot')
                     ->label('Jenis Emas')
-                    ->formatStateUsing(fn (?string $state, BuybackItem $record): string => BuybackTransaction::goldTypeLabel(
-                        $record->goldTypeNameForHistory(),
-                        null,
-                    ) ?? '—'),
+                    ->formatStateUsing(fn (?string $state, BuybackItem $record): string => $record->goldTypeLabelForHistory() ?? '—'),
                 TextColumn::make('weight_snapshot')
                     ->label('Berat QR')
                     ->formatStateUsing(fn ($state): string => self::formatWeight((float) $state).' g'),
                 TextColumn::make('qc_weight')
                     ->label('Berat QC')
                     ->getStateUsing(fn (BuybackItem $record): ?string => $record->inspection?->details
-                        ->first(fn (InspectionDetail $detail): bool => mb_strtolower(trim($detail->checklist_name_snapshot)) === 'berat emas')
+                        ->first(fn (InspectionDetail $detail): bool => mb_strtolower(trim($detail->checklistNameForHistory() ?? '')) === 'berat emas')
                         ?->manual_value)
                     ->formatStateUsing(fn ($state): string => is_numeric($state) ? self::formatWeight((float) $state).' g' : '—'),
                 TextColumn::make('weight_difference')
@@ -120,7 +116,7 @@ class WeightDiscrepancies extends BaseWidget
     public static function weightDifference(BuybackItem $item): float
     {
         $qcWeight = $item->inspection?->details
-            ->first(fn (InspectionDetail $detail): bool => mb_strtolower(trim($detail->checklist_name_snapshot)) === 'berat emas')
+            ->first(fn (InspectionDetail $detail): bool => mb_strtolower(trim($detail->checklistNameForHistory() ?? '')) === 'berat emas')
             ?->manual_value;
 
         return is_numeric($qcWeight)

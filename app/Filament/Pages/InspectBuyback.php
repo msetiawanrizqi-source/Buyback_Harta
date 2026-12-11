@@ -147,7 +147,7 @@ class InspectBuyback extends Page
             ->with([
                 'goldType',
                 'inspection.inspector.department',
-                'inspection.details',
+                'inspection.details.checklist',
             ])
             ->orderBy('item_id')
             ->get();
@@ -175,35 +175,21 @@ class InspectBuyback extends Page
     #[Computed]
     public function checklists(): Collection
     {
-        if ($this->creatingKilobarItem) {
-            return GoldType::query()
-                ->findOrFail($this->kilobarTypeId)
-                ->inspectionChecklists()
-                ->where('status', 'active')
-                ->when(
-                    $this->itemIsKilobar,
-                    fn ($query) => $query->whereRaw('LOWER(TRIM(checklist_name)) != ?', ['kode ema']),
-                )
-                ->orderBy('display_order')
-                ->get();
-        }
+        $goldTypeId = $this->creatingKilobarItem
+            ? $this->kilobarTypeId
+            : $this->item->gold_type_id;
 
-        return $this->item->goldType
-            ->inspectionChecklists()
-            ->where('status', 'active')
-            ->when(
-                $this->itemIsKilobar,
-                fn ($query) => $query->whereRaw('LOWER(TRIM(checklist_name)) != ?', ['kode ema']),
-            )
-            ->orderBy('display_order')
-            ->get();
+        return $this->checklistsForGoldType($goldTypeId)
+            ->reject(fn (InspectionChecklist $checklist): bool => $this->itemIsKilobar
+                && mb_strtolower(trim($checklist->checklist_name)) === 'kode ema')
+            ->values();
     }
 
     #[Computed]
     public function inspection(): ?Inspection
     {
         return $this->item->inspection()
-            ->with(['details', 'inspector.department'])
+            ->with(['details.checklist', 'inspector.department'])
             ->first();
     }
 
@@ -1212,6 +1198,14 @@ class InspectBuyback extends Page
             return null;
         }
 
+        $recommendations = $this->transaction->inspectionRecommendationsForHistory();
+
+        if ($recommendations !== null) {
+            return $recommendations
+                ->first(fn (InspectionRecommendation $recommendation): bool => (float) $recommendation->minimum_score <= $score
+                    && (float) $recommendation->maximum_score >= $score);
+        }
+
         return InspectionRecommendation::query()
             ->where('is_active', true)
             ->where('minimum_score', '<=', $score)
@@ -1230,13 +1224,39 @@ class InspectBuyback extends Page
             return null;
         }
 
-        $checklist = InspectionChecklist::query()
-            ->where('gold_type_id', $goldTypeId)
-            ->where('status', 'active')
-            ->whereRaw('LOWER(TRIM(checklist_name)) = ?', ['kode ema'])
-            ->first();
+        $checklist = $this->checklistsForGoldType($goldTypeId)
+            ->first(fn (InspectionChecklist $checklist): bool => mb_strtolower(trim($checklist->checklist_name)) === 'kode ema');
 
         return $checklist === null ? null : $this->weightPercentageFor($checklist);
+    }
+
+    /**
+     * @return Collection<int, InspectionChecklist>
+     */
+    private function checklistsForGoldType(?int $goldTypeId): Collection
+    {
+        if ($goldTypeId === null) {
+            return new Collection;
+        }
+
+        $target = $this->transaction->itemTypeTargets()
+            ->where('gold_type_id', $goldTypeId)
+            ->first();
+        $snapshots = $target?->inspectionChecklistsForHistory();
+
+        if ($snapshots !== null) {
+            return $snapshots
+                ->where('status', 'active')
+                ->sortBy('display_order')
+                ->values();
+        }
+
+        return GoldType::query()
+            ->findOrFail($goldTypeId)
+            ->inspectionChecklists()
+            ->where('status', 'active')
+            ->orderBy('display_order')
+            ->get();
     }
 
     /**

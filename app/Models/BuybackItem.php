@@ -60,12 +60,35 @@ class BuybackItem extends Model
 
     public function goldTypeLabelForHistory(): ?string
     {
-        return BuybackTransaction::goldTypeLabel($this->goldTypeNameForHistory(), null);
+        $typeName = $this->goldTypeNameForHistory();
+        $normalizedTypeName = mb_strtolower(trim($typeName ?? ''));
+
+        if (
+            $typeName !== null
+            && ! in_array($normalizedTypeName, ['micro minted', 'minted', 'kilobar'], true)
+        ) {
+            return $typeName;
+        }
+
+        $weight = is_numeric($this->weight_snapshot) ? (float) $this->weight_snapshot : null;
+
+        return BuybackTransaction::goldTypeLabel($typeName, $weight);
     }
 
     protected static function booted(): void
     {
         static::creating(function (self $item): void {
+            if ($item->gold_product_id !== null) {
+                $product = GoldProduct::query()->find($item->gold_product_id);
+
+                if ($product !== null) {
+                    $item->production_code_snapshot ??= $product->production_code;
+                    $item->ema_code_snapshot ??= $product->ema_code;
+                    $item->weight_snapshot ??= $product->weight;
+                    $item->authenticity_snapshot ??= $product->authenticity_status;
+                }
+            }
+
             if ($item->gold_type_name_snapshot !== null) {
                 return;
             }

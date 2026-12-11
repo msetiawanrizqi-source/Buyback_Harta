@@ -35,6 +35,7 @@ use App\Models\BuybackTransaction;
 use App\Models\Channel;
 use App\Models\ChannelDepartment;
 use App\Models\Department;
+use App\Models\GoldProduct;
 use App\Models\GoldType;
 use App\Models\Inspection;
 use App\Models\InspectionChecklist;
@@ -177,10 +178,34 @@ class FilamentDashboardTest extends TestCase
             'status' => 'active',
         ]);
         $goldType = GoldType::query()->create([
-            'type_name' => 'Snapshot Gold',
+            'type_name' => 'Kilobar Lama',
             'status' => 'active',
-            'minimum_weight' => '1.000',
-            'maximum_weight' => '10.000',
+            'minimum_weight' => '125.000',
+            'maximum_weight' => '1000.000',
+        ]);
+        $goldTypeId = (int) $goldType->getKey();
+        $checklist = InspectionChecklist::query()->create([
+            'gold_type_id' => $goldType->getKey(),
+            'checklist_name' => 'Checklist Lama',
+            'description' => 'Deskripsi checklist lama',
+            'input_type' => 'checkbox',
+            'response_options' => [],
+            'is_required' => true,
+            'weight_percentage' => '20.00',
+            'display_order' => 1,
+            'status' => 'active',
+        ]);
+        $recommendation = InspectionRecommendation::query()->create([
+            'minimum_score' => '80.00',
+            'maximum_score' => '100.00',
+            'recommendation_text' => 'Rekomendasi Lama',
+            'is_active' => true,
+        ]);
+        $product = GoldProduct::query()->create([
+            'gold_type_id' => $goldType->getKey(),
+            'production_code' => 'PROD-LAMA',
+            'weight' => '250.000',
+            'status' => 'active',
         ]);
         $transaction = BuybackTransaction::query()->create([
             'transaction_number' => 'BB-SNAPSHOT-001',
@@ -198,16 +223,12 @@ class FilamentDashboardTest extends TestCase
             'quantity' => 1,
         ]);
         $item = $transaction->items()->create([
+            'gold_product_id' => $product->getKey(),
             'gold_type_id' => $goldType->getKey(),
             'identification_method' => 'manual',
             'identification_code' => 'ITEM-SNAPSHOT-001',
+            'production_code_snapshot' => 'PROD-LAMA',
             'item_status' => 'approved',
-        ]);
-        $recommendation = InspectionRecommendation::query()->create([
-            'minimum_score' => '80.00',
-            'maximum_score' => '100.00',
-            'recommendation_text' => 'Snapshot recommendation',
-            'is_active' => true,
         ]);
         $inspection = Inspection::query()->create([
             'item_id' => $item->getKey(),
@@ -218,44 +239,157 @@ class FilamentDashboardTest extends TestCase
             'recommendation_text_snapshot' => $recommendation->recommendation_text,
             'inspected_at' => now(),
         ]);
+        $detail = $inspection->details()->create([
+            'checklist_id' => $checklist->getKey(),
+            'checklist_name_snapshot' => 'Checklist Lama',
+            'weight_percentage_snapshot' => '20.00',
+            'result' => 'pass',
+        ]);
 
-        $channel->update(['channel_name' => 'Renamed Channel', 'status' => 'inactive']);
-        $department->update(['department_name' => 'Renamed Department', 'status' => 'inactive']);
+        $channel->update(['channel_name' => 'Renamed Channel']);
+        $department->update(['department_name' => 'Renamed Department']);
         $goldType->update([
-            'type_name' => 'Renamed Gold',
-            'minimum_weight' => '2.000',
-            'maximum_weight' => '20.000',
-            'status' => 'inactive',
+            'type_name' => 'Kilobar Baru',
+            'minimum_weight' => '130.000',
+            'maximum_weight' => '1100.000',
+        ]);
+        $checklist->update([
+            'checklist_name' => 'Checklist Baru',
+            'description' => 'Deskripsi checklist baru',
+            'weight_percentage' => '35.00',
         ]);
         $recommendation->update([
-            'recommendation_text' => 'Updated recommendation',
-            'is_active' => false,
+            'recommendation_text' => 'Rekomendasi Baru',
         ]);
+        $product->update(['production_code' => 'PROD-BARU']);
 
         $this->assertSame('Snapshot Channel', $transaction->fresh()->channelNameForHistory());
         $this->assertSame('Snapshot Department', $transaction->fresh()->departmentNameForHistory());
-        $this->assertSame('Snapshot Gold', $transaction->fresh()->goldTypeNameForHistory());
-        $this->assertSame('Snapshot Gold', $target->fresh()->goldTypeNameForHistory());
-        $this->assertSame(1.0, (float) $target->fresh()->minimum_weight_snapshot);
-        $this->assertSame(10.0, (float) $target->fresh()->maximum_weight_snapshot);
-        $this->assertSame('Snapshot Gold', $item->fresh()->goldTypeNameForHistory());
-        $this->assertSame('Snapshot recommendation', (new BuybackTransactionDetails)
+        $this->assertSame('Kilobar Lama', $transaction->fresh()->goldTypeNameForHistory());
+        $this->assertSame($goldTypeId, (int) $goldType->fresh()->getKey());
+        $this->assertSame('Kilobar Lama', $target->fresh()->goldTypeNameForHistory());
+        $this->assertSame(125.0, (float) $target->fresh()->minimum_weight_snapshot);
+        $this->assertSame(1000.0, (float) $target->fresh()->maximum_weight_snapshot);
+        $this->assertSame('Checklist Lama', $target->fresh()->inspectionChecklistsForHistory()->first()->checklist_name);
+        $this->assertSame(20.0, (float) $target->fresh()->inspectionChecklistsForHistory()->first()->weight_percentage);
+        $this->assertSame('Kilobar Lama', $item->fresh()->goldTypeNameForHistory());
+        $this->assertSame('Kilobar Lama', $item->fresh()->goldTypeLabelForHistory());
+        $this->assertSame('Checklist Lama', $detail->fresh()->checklistNameForHistory());
+        $this->assertSame(20.0, (float) $detail->fresh()->weightPercentageForHistory());
+        $this->assertSame('Rekomendasi Lama', (new BuybackTransactionDetails)
             ->recommendationTextForInspection($inspection->fresh()));
+        $this->assertSame('Panel Test User', $inspection->fresh()->inspectorNameForHistory());
+        $this->assertSame('Snapshot Department', $inspection->fresh()->inspectorDepartmentNameForHistory());
+        $this->assertSame($goldType->getKey(), $item->fresh()->gold_type_id);
+
+        $newTransaction = BuybackTransaction::query()->create([
+            'transaction_number' => 'BB-SNAPSHOT-002',
+            'channel_id' => $channel->getKey(),
+            'department_id' => $department->getKey(),
+            'gold_type_id' => $goldType->getKey(),
+            'created_by' => $user->getKey(),
+            'received_date' => now()->toDateString(),
+            'letter_number' => 'SNAPSHOT-002',
+            'expected_item_count' => 1,
+            'transaction_status' => 'received',
+        ]);
+        $newTarget = $newTransaction->itemTypeTargets()->create([
+            'gold_type_id' => $goldType->getKey(),
+            'quantity' => 1,
+        ]);
+        $newItem = $newTransaction->items()->create([
+            'gold_product_id' => $product->getKey(),
+            'gold_type_id' => $goldType->getKey(),
+            'identification_method' => 'manual',
+            'identification_code' => 'ITEM-SNAPSHOT-002',
+            'production_code_snapshot' => 'PROD-BARU',
+            'item_status' => 'approved',
+        ]);
+        $newInspection = Inspection::query()->create([
+            'item_id' => $newItem->getKey(),
+            'inspected_by' => $user->getKey(),
+            'result_status' => 'approved',
+            'recommendation_score' => '85.00',
+            'recommendation_id' => $recommendation->getKey(),
+            'recommendation_text_snapshot' => $recommendation->recommendation_text,
+            'inspected_at' => now(),
+        ]);
+        $newInspection->details()->create([
+            'checklist_id' => $checklist->getKey(),
+            'checklist_name_snapshot' => 'Checklist Baru',
+            'weight_percentage_snapshot' => '35.00',
+            'result' => 'pass',
+        ]);
+
+        $this->assertSame('Kilobar Baru', $newTransaction->fresh()->goldTypeNameForHistory());
+        $this->assertSame('Kilobar Baru', $newItem->fresh()->goldTypeLabelForHistory());
+        $this->assertSame('Checklist Baru', $newTarget->fresh()->inspectionChecklistsForHistory()->first()->checklist_name);
+        $this->assertSame('Rekomendasi Baru', $newTransaction->fresh()->inspectionRecommendationsForHistory()->first()->recommendation_text);
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(RecentBuybackTransactions::class)
             ->assertTableColumnStateSet('department_name_snapshot', 'Snapshot Department', record: $transaction)
-            ->assertTableColumnStateSet('channel_name_snapshot', 'Snapshot Channel', record: $transaction);
+            ->assertTableColumnStateSet('channel_name_snapshot', 'Snapshot Channel', record: $transaction)
+            ->assertTableColumnStateSet('channel_name_snapshot', 'Renamed Channel', record: $newTransaction);
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->assertTableColumnStateSet('department_name_snapshot', 'Snapshot Department', record: $transaction)
+            ->assertTableColumnStateSet('channel_name_snapshot', 'Snapshot Channel', record: $transaction)
+            ->assertTableColumnStateSet('channel_name_snapshot', 'Renamed Channel', record: $newTransaction);
+
+        Livewire::withQueryParams([
+            'transaction' => $transaction->getKey(),
+            'item' => $item->getKey(),
+        ])->test(InspectBuyback::class)
+            ->assertSee('Checklist Lama')
+            ->assertDontSee('Checklist Baru');
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transaction->getKey()]))
+            ->assertOk()
+            ->assertSee('Kilobar Lama')
+            ->assertSee('Checklist Lama')
+            ->assertSee('Rekomendasi Lama')
+            ->assertDontSee('Kilobar Baru')
+            ->assertDontSee('Checklist Baru')
+            ->assertDontSee('Rekomendasi Baru');
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $newTransaction->getKey()]))
+            ->assertOk()
+            ->assertSee('Kilobar Baru')
+            ->assertSee('Checklist Baru')
+            ->assertSee('Rekomendasi Baru');
+
+        $this->get(BuybackItemDetails::getUrl(['record' => $item->getKey()]))
+            ->assertOk()
+            ->assertSee('Kilobar Lama')
+            ->assertSee('PROD-LAMA')
+            ->assertSee('Checklist Lama')
+            ->assertSee('Snapshot Department')
+            ->assertDontSee('PROD-BARU');
+
+        $this->get(BuybackItemDetails::getUrl(['record' => $newItem->getKey()]))
+            ->assertOk()
+            ->assertSee('Kilobar Baru')
+            ->assertSee('PROD-BARU')
+            ->assertSee('Checklist Baru');
 
         $this->get(route('buyback.transactions.receipt.device', [
             'transaction' => $transaction->getKey(),
         ]))
             ->assertOk()
             ->assertSee('Snapshot Channel')
-            ->assertSee('Snapshot Gold')
-            ->assertSee('Snapshot recommendation')
-            ->assertDontSee('Updated recommendation');
+            ->assertSee('Kilobar Lama')
+            ->assertSee('Rekomendasi Lama')
+            ->assertDontSee('Kilobar Baru')
+            ->assertDontSee('Rekomendasi Baru');
+
+        $this->get(route('buyback.transactions.receipt.device', [
+            'transaction' => $newTransaction->getKey(),
+        ]))
+            ->assertOk()
+            ->assertSee('Kilobar Baru')
+            ->assertSee('Rekomendasi Baru');
     }
 
     public function test_used_buyback_master_data_cannot_be_deleted_through_model_actions(): void
@@ -1471,7 +1605,7 @@ class FilamentDashboardTest extends TestCase
             fn ($column): ?string => $column->getLabel(),
             $widget->instance()->getTable()->getColumns(),
         );
-        $this->assertNotContains('Departemen', $columnLabels);
+        $this->assertContains('Departemen', $columnLabels);
         $this->assertStringNotContainsString('fi-ta-pagination', $widget->html());
         $this->assertStringNotContainsString('Per page', $widget->html());
 
@@ -3056,15 +3190,23 @@ class FilamentDashboardTest extends TestCase
         $user = $this->createUser('active');
         $now = now();
         $staleStatusUpdatedAt = $now->copy()->subHours(30);
+        $departmentId = DB::table('departments')->insertGetId([
+            'department_name' => 'Channel Filter Department',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'department_id');
         $channelIds = [];
 
         foreach (['Channel Filter A', 'Channel Filter B'] as $channelName) {
-            $channelIds[] = DB::table('channels')->insertGetId([
+            $channelId = DB::table('channels')->insertGetId([
                 'channel_name' => $channelName,
                 'status' => 'active',
                 'created_at' => $now,
                 'updated_at' => $now,
             ], 'channel_id');
+            $channelIds[] = $channelId;
+            $this->assignChannelToDepartment($channelId, $departmentId);
         }
 
         $transactionIds = [];
@@ -6144,7 +6286,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('type="radio"', false)
             ->assertDontSee('name="qc-checklist-'.$weightChecklistId.'"', false)
             ->assertDontSee('qc-modal-checklist-'.$emaChecklistId, false)
-            ->assertSee('qc-matrix-checklist-'.$sealChecklistId, false)
+            ->assertSee('qc-matrix-checklist-'.$mintedItemId.'-'.$sealChecklistId, false)
             ->assertDontSee('Alasan kerusakan')
             ->set('manualEmaCode', '12345')
             ->call('setChecklistValue', $bullionChecklistId, 'present')

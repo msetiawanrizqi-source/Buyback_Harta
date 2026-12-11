@@ -28,6 +28,27 @@ class InspectionDetail extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::creating(function (self $detail): void {
+            if (
+                $detail->checklist_name_snapshot !== null
+                && $detail->weight_percentage_snapshot !== null
+            ) {
+                return;
+            }
+
+            $checklist = InspectionChecklist::query()->find($detail->checklist_id);
+
+            if ($checklist === null) {
+                return;
+            }
+
+            $detail->checklist_name_snapshot ??= $checklist->checklist_name;
+            $detail->weight_percentage_snapshot ??= $checklist->weight_percentage;
+        });
+    }
+
     public function inspection(): BelongsTo
     {
         return $this->belongsTo(Inspection::class, 'inspection_id', 'inspection_id');
@@ -36,5 +57,15 @@ class InspectionDetail extends Model
     public function checklist(): BelongsTo
     {
         return $this->belongsTo(InspectionChecklist::class, 'checklist_id', 'checklist_id');
+    }
+
+    public function checklistNameForHistory(): ?string
+    {
+        return $this->checklist_name_snapshot ?? $this->checklist?->checklist_name;
+    }
+
+    public function weightPercentageForHistory(): ?string
+    {
+        return $this->weight_percentage_snapshot ?? $this->checklist?->weight_percentage;
     }
 }

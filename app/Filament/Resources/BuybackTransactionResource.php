@@ -10,6 +10,7 @@ use App\Filament\Resources\BuybackTransactionResource\Pages;
 use App\Filament\Resources\Concerns\AuthorizesFilamentResource;
 use App\Filament\Resources\Concerns\ScopesBuybackTransactionsByDepartment;
 use App\Models\BuybackTransaction;
+use App\Models\BuybackTransactionTypeTarget;
 use App\Models\Channel;
 use App\Models\Department;
 use App\Models\User;
@@ -468,12 +469,15 @@ class BuybackTransactionResource extends Resource
             ]);
         }
 
-        $hasGoldbarTarget = $record->itemTypeTargets()
-            ->whereRaw('LOWER(TRIM(gold_type_name_snapshot)) = ?', ['kilobar'])
-            ->exists();
-        $hasNonGoldbarTarget = $record->itemTypeTargets()
-            ->whereRaw('LOWER(TRIM(gold_type_name_snapshot)) != ?', ['kilobar'])
-            ->exists();
+        $targets = $record->itemTypeTargets()
+            ->with('goldType')
+            ->get();
+        $hasGoldbarTarget = $targets->contains(fn (BuybackTransactionTypeTarget $target): bool => mb_strtolower(
+            trim($target->goldTypeNameForHistory() ?? ''),
+        ) === 'kilobar');
+        $hasNonGoldbarTarget = $targets->contains(fn (BuybackTransactionTypeTarget $target): bool => mb_strtolower(
+            trim($target->goldTypeNameForHistory() ?? ''),
+        ) !== 'kilobar');
 
         if ($hasGoldbarTarget && ! $hasNonGoldbarTarget && $user?->can('buyback.inspect')) {
             return InspectBuyback::getUrl([

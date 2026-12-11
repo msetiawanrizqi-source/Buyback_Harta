@@ -2,10 +2,7 @@
     @php
         $mintedItems = $this->transactionItems->filter(
             fn ($item): bool => in_array(
-                \App\Models\BuybackTransaction::goldTypeLabel(
-                    $item->goldTypeNameForHistory(),
-                    null,
-                ),
+                $item->goldTypeLabelForHistory(),
                 ['Micro Goldbar', 'Small Goldbar'],
                 true,
             ),
@@ -22,34 +19,25 @@
             $this->mintedStatusFilter,
             $item->inspection?->result_status,
         ))->sortBy(fn ($item): array => [
-            \App\Models\BuybackTransaction::goldTypeLabel(
-                $item->goldTypeNameForHistory(),
-                null,
-            ) === 'Micro Goldbar' ? 0 : 1,
+            $item->goldTypeLabelForHistory() === 'Micro Goldbar' ? 0 : 1,
             is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : PHP_FLOAT_MAX,
             $item->getKey(),
         ])->values();
         $mintedItemCount = $this->transactionItems->filter(
             fn ($item): bool => in_array(
-                \App\Models\BuybackTransaction::goldTypeLabel(
-                    $item->goldTypeNameForHistory(),
-                    null,
-                ),
+                $item->goldTypeLabelForHistory(),
                 ['Micro Goldbar', 'Small Goldbar'],
                 true,
             ),
         )->count();
         $kilobarItems = $this->transactionItems->filter(
-            fn ($item): bool => \App\Models\BuybackTransaction::goldTypeLabel(
-                $item->goldTypeNameForHistory(),
-                null,
-            ) === 'Goldbar',
+            fn ($item): bool => $item->goldTypeLabelForHistory() === 'Goldbar',
         )->values();
         $kilobarItemCount = $kilobarItems->count();
         $kilobarItems = $kilobarItems->filter(function ($item) {
             $inspection = $item->inspection;
-            $bullionProtect = $inspection?->details->firstWhere('checklist_name_snapshot', 'BullionProtect');
-            $weight = $inspection?->details->firstWhere('checklist_name_snapshot', 'Berat Emas');
+            $bullionProtect = $inspection?->details->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'bullionprotect');
+            $weight = $inspection?->details->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas');
 
             return $this->matchesSearch($this->kilobarSearch, [
                 $item->ema_code_snapshot,
@@ -287,10 +275,10 @@
                                     $transactionItem = $kilobarItems->get($rowIndex);
                                     $itemInspection = $transactionItem?->inspection;
                                     $bullionProtectDetail = $itemInspection?->details
-                                        ->firstWhere('checklist_name_snapshot', 'BullionProtect');
+                                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'bullionprotect');
                                     $bullionProtectResult = $bullionProtectDetail?->result;
                                     $weightDetail = $itemInspection?->details
-                                        ->firstWhere('checklist_name_snapshot', 'Berat Emas');
+                                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas');
                                 @endphp
                                 <tr wire:key="qc-kilobar-row-{{ $index }}">
                                     <td>{{ str_pad((string) ($mintedItemCount + $rowIndex + 1), 2, '0', STR_PAD_LEFT) }}</td>
@@ -389,10 +377,7 @@
                         {{ $this->creatingKilobarItem ? 'Barang Goldbar Baru' : ($modalItem->production_code_snapshot ?: $modalItem->identification_code) }}
                     </h2>
                     <p>
-                        {{ $this->creatingKilobarItem ? 'Goldbar · Masukkan kode EMA dan hasil pemeriksaan.' : (\App\Models\BuybackTransaction::goldTypeLabel(
-                            $modalItem?->goldTypeNameForHistory(),
-                            null,
-                        ) ?? 'Emas') }}
+                        {{ $this->creatingKilobarItem ? 'Goldbar · Masukkan kode EMA dan hasil pemeriksaan.' : ($modalItem?->goldTypeLabelForHistory() ?? 'Emas') }}
                         @if ($modalItem?->weight_snapshot !== null)
                             · {{ rtrim(rtrim(number_format((float) $modalItem->weight_snapshot, 3, ',', '.'), '0'), ',') }} gram
                         @endif
@@ -472,10 +457,7 @@
                                         </div>
                                         <div>
                                             <span>Jenis Produk</span>
-                                            <strong>{{ \App\Models\BuybackTransaction::goldTypeLabel(
-                                                $modalItem->goldTypeNameForHistory(),
-                                                null,
-                                            ) ?? '—' }}</strong>
+                                            <strong>{{ $modalItem->goldTypeLabelForHistory() ?? '—' }}</strong>
                                         </div>
                                     @endunless
                                 @endunless
@@ -821,11 +803,11 @@
                             <dl class="qc-modal-result-list">
                                 <div>
                                     <dt>Nama pemeriksa</dt>
-                                    <dd>{{ $modalInspector?->full_name ?? '—' }}</dd>
+                                    <dd>{{ $modalInspection?->inspectorNameForHistory() ?? $modalInspector?->full_name ?? '—' }}</dd>
                                 </div>
                                 <div>
                                     <dt>Departemen</dt>
-                                    <dd>{{ $modalInspector?->department?->department_name ?? '—' }}</dd>
+                                    <dd>{{ $modalInspection?->inspectorDepartmentNameForHistory() ?? $modalInspector?->department?->department_name ?? '—' }}</dd>
                                 </div>
                                 <div>
                                     <dt>Tanggal dan waktu</dt>

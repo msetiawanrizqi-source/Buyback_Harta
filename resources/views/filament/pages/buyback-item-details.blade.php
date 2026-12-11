@@ -47,14 +47,11 @@
                 </div>
                 <div>
                     <span>Jenis emas</span>
-                    <strong>{{ \App\Models\BuybackTransaction::goldTypeLabel(
-                        $item->goldTypeNameForHistory(),
-                        null,
-                    ) ?: '—' }}</strong>
+                    <strong>{{ $item->goldTypeLabelForHistory() ?: '—' }}</strong>
                 </div>
                 <div>
                     <span>Produk emas</span>
-                    <strong>{{ $item->goldProduct?->production_code ?: '—' }}</strong>
+                    <strong>{{ $item->production_code_snapshot ?? $item->goldProduct?->production_code ?? '—' }}</strong>
                 </div>
                 <div>
                     <span>Kode produksi</span>
@@ -106,11 +103,11 @@
                 <div class="buyback-transaction-summary">
                     <div>
                         <span>Pemeriksa</span>
-                        <strong>{{ $item->inspection->inspector?->full_name ?: '—' }}</strong>
+                        <strong>{{ $item->inspection->inspectorNameForHistory() ?: '—' }}</strong>
                     </div>
                     <div>
                         <span>Departemen</span>
-                        <strong>{{ $item->inspection->inspector?->department?->department_name ?: '—' }}</strong>
+                        <strong>{{ $item->inspection->inspectorDepartmentNameForHistory() ?: '—' }}</strong>
                     </div>
                     <div>
                         <span>Waktu pemeriksaan</span>
@@ -137,7 +134,7 @@
                             <tbody>
                                 @foreach ($item->inspection->details as $detail)
                                     <tr>
-                                        <td>{{ $detail->checklist_name_snapshot }}</td>
+                                        <td>{{ $detail->checklistNameForHistory() ?? '—' }}</td>
                                         <td>{{ $this->inspectionDetailValue($detail) }}</td>
                                         <td>{{ $detail->notes ?: '—' }}</td>
                                     </tr>

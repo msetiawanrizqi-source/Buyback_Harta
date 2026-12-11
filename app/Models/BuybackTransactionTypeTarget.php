@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -16,12 +17,14 @@ class BuybackTransactionTypeTarget extends Model
         'gold_type_name_snapshot',
         'minimum_weight_snapshot',
         'maximum_weight_snapshot',
+        'inspection_checklists_snapshot',
     ];
 
     protected function casts(): array
     {
         return [
             'quantity' => 'integer',
+            'inspection_checklists_snapshot' => 'array',
         ];
     }
 
@@ -32,6 +35,22 @@ class BuybackTransactionTypeTarget extends Model
             $target->gold_type_name_snapshot ??= $goldType->type_name;
             $target->minimum_weight_snapshot ??= $goldType->minimum_weight;
             $target->maximum_weight_snapshot ??= $goldType->maximum_weight;
+            $target->inspection_checklists_snapshot ??= $goldType->inspectionChecklists()
+                ->where('status', 'active')
+                ->orderBy('display_order')
+                ->get([
+                    'checklist_id',
+                    'gold_type_id',
+                    'checklist_name',
+                    'description',
+                    'input_type',
+                    'response_options',
+                    'is_required',
+                    'weight_percentage',
+                    'display_order',
+                    'status',
+                ])
+                ->toArray();
         });
     }
 
@@ -48,5 +67,28 @@ class BuybackTransactionTypeTarget extends Model
     public function goldTypeNameForHistory(): ?string
     {
         return $this->gold_type_name_snapshot ?? $this->goldType?->type_name;
+    }
+
+    /**
+     * @return Collection<int, InspectionChecklist>|null
+     */
+    public function inspectionChecklistsForHistory(): ?Collection
+    {
+        if ($this->inspection_checklists_snapshot === null) {
+            return null;
+        }
+
+        $snapshots = array_map(static function (array $snapshot): array {
+            if (is_array($snapshot['response_options'] ?? null)) {
+                $snapshot['response_options'] = json_encode(
+                    $snapshot['response_options'],
+                    JSON_THROW_ON_ERROR,
+                );
+            }
+
+            return $snapshot;
+        }, $this->inspection_checklists_snapshot);
+
+        return InspectionChecklist::hydrate($snapshots);
     }
 }
