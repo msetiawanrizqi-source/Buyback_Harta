@@ -134,6 +134,7 @@ class RecentBuybackTransactions extends BaseWidget
                 SelectFilter::make('department_id')
                     ->label('Departemen')
                     ->options(fn (): array => $this->recentTransactionDepartmentOptions())
+                    ->visible(fn (): bool => $this->isDashboardAdministrator())
                     ->modifyFormFieldUsing(fn (Select $field): Select => $field
                         ->options(fn (): array => $this->recentTransactionDepartmentOptions())
                         ->live()

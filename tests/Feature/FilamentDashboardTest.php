@@ -1946,10 +1946,16 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('Belum Diperiksa');
 
         $table = Livewire::test(RecentBuybackTransactions::class)
+            ->assertTableFilterHidden('department_id')
+            ->assertTableFilterVisible('channel_id')
             ->assertTableFilterVisible('created_by')
             ->assertCanSeeTableRecords([$misTransaction])
             ->assertCanNotSeeTableRecords([$retailTransaction]);
 
+        $this->assertSame(
+            [$channelId => 'Dashboard Department Scope'],
+            $table->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
         $this->assertSame(
             [$operator->user_id, $misColleague->user_id],
             array_keys($table->instance()->getTable()->getFilter('created_by')->getOptions()),
@@ -1968,7 +1974,14 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('Rekap Selisih Berat QR vs QC (di atas 0,010 g)');
         Livewire::test(Dashboard::class)
             ->assertFormFieldIsHidden('department_id', 'filtersForm')
-            ->assertFormFieldIsVisible('channel_id', 'filtersForm');
+            ->assertFormFieldIsVisible('channel_id', 'filtersForm')
+            ->assertFormFieldExists(
+                'channel_id',
+                'filtersForm',
+                fn (Select $field): bool => $field->getOptions() === [
+                    $channelId => 'Dashboard Department Scope',
+                ],
+            );
 
         Livewire::test(BuybackStats::class, [
             'filters' => [
@@ -1998,6 +2011,10 @@ class FilamentDashboardTest extends TestCase
         ])
             ->assertSee('BB-DASH-MIS')
             ->assertDontSee('BB-DASH-RETAIL');
+
+        Livewire::test(RecentBuybackTransactions::class)
+            ->set('tableFilters.department_id.value', $retail->department_id)
+            ->assertCanNotSeeTableRecords([$retailTransaction]);
     }
 
     public function test_dashboard_administrators_see_all_departments_and_filter_performers_by_department(): void
@@ -2574,11 +2591,10 @@ class FilamentDashboardTest extends TestCase
                     $misChannelId => 'Dashboard MIS Channel',
                 ],
             );
-        $operatorHistoryFilters = Livewire::test(RecentBuybackTransactions::class);
-        $this->assertSame(
-            [$mis->department_id => 'Business Operation'],
-            $operatorHistoryFilters->instance()->getTable()->getFilter('department_id')->getOptions(),
-        );
+        $operatorHistoryFilters = Livewire::test(RecentBuybackTransactions::class)
+            ->assertTableFilterHidden('department_id')
+            ->assertTableFilterVisible('channel_id')
+            ->assertTableFilterVisible('created_by');
         $this->assertSame(
             [$misChannelId => 'Dashboard MIS Channel'],
             $operatorHistoryFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
