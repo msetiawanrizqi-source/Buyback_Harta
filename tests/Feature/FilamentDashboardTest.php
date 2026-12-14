@@ -330,7 +330,6 @@ class FilamentDashboardTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(RecentBuybackTransactions::class)
-            ->assertTableColumnStateSet('department_name_snapshot', 'Snapshot Department', record: $transaction)
             ->assertTableColumnStateSet('channel_name_snapshot', 'Snapshot Channel', record: $transaction)
             ->assertTableColumnStateSet('channel_name_snapshot', 'Renamed Channel', record: $newTransaction);
 
@@ -1602,11 +1601,21 @@ class FilamentDashboardTest extends TestCase
             ]), false);
 
         $this->assertCount(5, $widget->instance()->getTableRecords());
-        $columnLabels = array_map(
+        $columnLabels = array_values(array_map(
             fn ($column): ?string => $column->getLabel(),
             $widget->instance()->getTable()->getColumns(),
-        );
-        $this->assertContains('Departemen', $columnLabels);
+        ));
+        $this->assertSame([
+            'Nomor Transaksi',
+            'Channel',
+            'Pelaksana',
+            'Tanggal Penerimaan',
+            'Nomor Surat',
+            'Jumlah Barang',
+            'Status',
+            'Peringatan',
+            'Catatan QC',
+        ], $columnLabels);
         $this->assertStringNotContainsString('fi-ta-pagination', $widget->html());
         $this->assertStringNotContainsString('Per page', $widget->html());
 
@@ -2127,7 +2136,6 @@ class FilamentDashboardTest extends TestCase
         $this->assertSame(
             [
                 'transaction_number',
-                'department_name_snapshot',
                 'channel_name_snapshot',
                 'creator.full_name',
                 'received_date',
@@ -2142,7 +2150,6 @@ class FilamentDashboardTest extends TestCase
         $this->assertSame(
             [
                 'Nomor Transaksi',
-                'Departemen',
                 'Channel',
                 'Pelaksana',
                 'Tanggal Penerimaan',
@@ -2159,9 +2166,6 @@ class FilamentDashboardTest extends TestCase
         );
         $this->assertSame('Detail', $table->instance()->getTable()->getActionsColumnLabel());
         $table
-            ->assertTableColumnExists('department_name_snapshot')
-            ->assertTableColumnStateSet('department_name_snapshot', 'MIS', record: $misTransaction)
-            ->assertTableColumnStateSet('department_name_snapshot', 'Retail', record: $retailTransaction)
             ->assertTableColumnStateSet('rejected_items_count', 1, record: $retailTransaction->getKey())
             ->assertSee('1 barang ditolak')
             ->assertTableActionExists('viewDetails');
@@ -2421,11 +2425,6 @@ class FilamentDashboardTest extends TestCase
         );
 
         $historyFilters = Livewire::test(RecentBuybackTransactions::class);
-        $historyFilters->assertTableColumnStateSet(
-            'department_name_snapshot',
-            'Business Operation',
-            record: $misTransaction,
-        );
         $this->assertSame(
             ['stale', 'department_id', 'channel_id', 'created_by', 'transaction_status', 'received_date'],
             array_keys($historyFilters->instance()->getTable()->getFilters(withHidden: true)),
