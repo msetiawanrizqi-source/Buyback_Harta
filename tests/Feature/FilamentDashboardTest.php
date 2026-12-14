@@ -17,6 +17,7 @@ use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransacti
 use App\Filament\Resources\ChannelResource\Pages\ListChannels;
 use App\Filament\Resources\GoldTypeResource\Pages\CreateGoldType;
 use App\Filament\Resources\GoldTypeResource\Pages\ListGoldTypes;
+use App\Filament\Resources\PartnerResource;
 use App\Filament\Resources\PartnerResource\Pages\CreatePartner;
 use App\Filament\Resources\PartnerResource\Pages\EditPartner;
 use App\Filament\Resources\PartnerResource\Pages\ListPartners;
@@ -4818,6 +4819,7 @@ class FilamentDashboardTest extends TestCase
             ->where('department_id', $operations->department_id)
             ->where('channel_id', $secondChannel->channel_id)
             ->firstOrFail();
+        $operationsMappingId = $operationsMapping->getKey();
         $this->assertDatabaseHas('channel_department', [
             'channel_id' => $secondChannel->channel_id,
             'department_id' => $operations->department_id,
@@ -4827,17 +4829,23 @@ class FilamentDashboardTest extends TestCase
             ->assertCountTableRecords(1)
             ->assertCanSeeTableRecords([$operationsMapping])
             ->assertCanNotSeeTableRecords([$secondOperationsMapping])
-            ->assertTableColumnExists('partner_channels')
-            ->assertTableColumnExists('partner_statuses')
-            ->assertTableColumnStateSet('partner_channels', ['Managed Partner', 'Second Managed Partner'], record: $operationsMapping)
-            ->assertTableColumnStateSet('partner_statuses', ['Aktif', 'Aktif'], record: $operationsMapping)
-            ->assertSee('Managed Partner')
-            ->assertSee('Second Managed Partner')
-            ->assertDontSee('Managed Partner · Aktif')
-            ->mountTableAction('view', $operationsMapping)
-            ->assertTableActionDataSet([
-                'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
-            ]);
+            ->assertTableColumnExists('partners')
+            ->assertTableColumnStateSet(
+                'partners',
+                ['Managed Partner · Aktif', 'Second Managed Partner · Aktif'],
+                record: $operationsMapping,
+            )
+            ->assertTableActionDoesNotExist('view')
+            ->assertTableActionDoesNotExist('updatePartnerStatus')
+            ->assertTableActionExists('edit')
+            ->assertTableActionExists('delete');
+        $this->assertSame(
+            ['department.department_name', 'partners'],
+            array_keys(Livewire::test(ListPartners::class)->instance()->getTable()->getColumns()),
+        );
+        $partnerColumn = Livewire::test(ListPartners::class)->instance()->getTable()->getColumn('partners');
+        $this->assertSame('success', $partnerColumn->getColor('Managed Partner · Aktif'));
+        $this->assertSame('gray', $partnerColumn->getColor('Managed Partner · Nonaktif'));
         $this->assertDatabaseHas('channel_department', [
             'channel_id' => $channel->channel_id,
             'department_id' => $operations->department_id,
@@ -4865,25 +4873,49 @@ class FilamentDashboardTest extends TestCase
             ->assertCountTableRecords(1)
             ->assertCanSeeTableRecords([$operationsMapping]);
 
-        Livewire::test(ListPartners::class)
-            ->callTableAction('updatePartnerStatus', $operationsMapping, data: [
-                'channel_id' => $channel->channel_id,
-                'status' => 'inactive',
+        Livewire::test(EditPartner::class, ['record' => $operationsMapping->getKey()])
+            ->assertFormSet([
+                'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
+                'inactive_channel_ids' => [],
             ])
-            ->assertHasNoTableActionErrors();
+            ->fillForm([
+                'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
+                'inactive_channel_ids' => [$channel->channel_id],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
         $this->assertDatabaseHas('channel_department', [
             'channel_id' => $channel->channel_id,
             'department_id' => $operations->department_id,
             'status' => 'inactive',
         ]);
+        $this->assertDatabaseHas('channel_department', [
+            'id' => $operationsMappingId,
+            'channel_id' => $channel->channel_id,
+            'department_id' => $operations->department_id,
+        ]);
+        try {
+            PartnerResource::syncDepartmentChannels(
+                (int) $operations->department_id,
+                [$secondChannel->channel_id],
+                [$channel->channel_id],
+            );
+            $this->fail('A status can only be set for a selected partner.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('inactive_channel_ids', $exception->errors());
+        }
         $updatedOperationsMapping = ChannelDepartment::query()->findOrFail($operationsMapping->getKey());
         Livewire::test(ListPartners::class)
-            ->assertTableColumnStateSet('partner_channels', ['Managed Partner', 'Second Managed Partner'], record: $updatedOperationsMapping)
-            ->assertTableColumnStateSet('partner_statuses', ['Nonaktif', 'Aktif'], record: $updatedOperationsMapping);
+            ->assertTableColumnStateSet(
+                'partners',
+                ['Managed Partner · Nonaktif', 'Second Managed Partner · Aktif'],
+                record: $updatedOperationsMapping,
+            );
 
         Livewire::test(EditPartner::class, ['record' => $operationsMapping->getKey()])
             ->assertFormSet([
                 'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
+                'inactive_channel_ids' => [$channel->channel_id],
             ]);
 
         Livewire::test(EditPartner::class, ['record' => $secondOperationsMapping->getKey()])
