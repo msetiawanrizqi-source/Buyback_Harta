@@ -35,9 +35,6 @@ class InspectBuyback extends Page
     public int $itemId;
 
     #[Locked]
-    public bool $returnToHardwareScanner = false;
-
-    #[Locked]
     public bool $creatingKilobarItem = false;
 
     #[Locked]
@@ -78,7 +75,6 @@ class InspectBuyback extends Page
 
         $this->transactionId = request()->integer('transaction');
         $this->itemId = request()->integer('item');
-        $this->returnToHardwareScanner = request()->query('scan_mode') === 'hardware';
 
         abort_unless($this->transactionId > 0, 404);
 
@@ -216,14 +212,6 @@ class InspectBuyback extends Page
         }
 
         return $this->transaction->canProceedToCompletion();
-    }
-
-    public function verifyBuybackUrl(): string
-    {
-        return VerifyBuyback::getUrl([
-            'transaction' => $this->transactionId,
-            ...($this->returnToHardwareScanner ? ['scan_mode' => 'hardware'] : []),
-        ]);
     }
 
     public function inspectedItemCount(): int

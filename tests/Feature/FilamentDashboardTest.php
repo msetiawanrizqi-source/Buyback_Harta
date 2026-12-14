@@ -5621,7 +5621,10 @@ class FilamentDashboardTest extends TestCase
         $verification
             ->assertNoRedirect()
             ->assertSet('scanMode', 'hardware')
-            ->assertSee('Periksa QC');
+            ->assertSee('Barang berhasil dipindai')
+            ->assertSee($barcode)
+            ->assertSee('Menunggu QC')
+            ->assertDontSee('Periksa QC');
 
         $weightChecklistId = $this->checklistId(
             (int) DB::table('buyback_items')->where('item_id', $itemId)->value('gold_type_id'),
@@ -5638,6 +5641,14 @@ class FilamentDashboardTest extends TestCase
             'scan_mode' => 'hardware',
         ])
             ->test(InspectBuyback::class)
+            ->assertDontSee('Kembali')
+            ->assertSeeInOrder([
+                'Informasi penerimaan',
+                'Verifikasi BuyBack',
+                'Pemeriksaan Emas',
+                'Penyelesaian',
+            ])
+            ->assertSee('Daftar barang Micro Goldbar/Small Goldbar')
             ->set("checklistValues.{$bullionChecklistId}", 'present')
             ->set("checklistValues.{$weightChecklistId}", '12.500')
             ->set("weightConditions.{$weightChecklistId}", 'matching')

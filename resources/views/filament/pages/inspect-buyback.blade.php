@@ -116,16 +116,6 @@
             <div>
                 <p>{{ $this->transaction->transaction_number }} · {{ $this->transaction->channelNameForHistory() ?? '—' }}</p>
             </div>
-            <div class="qc-page-actions">
-                <x-filament::button
-                    tag="a"
-                    color="gray"
-                    icon="heroicon-o-arrow-left"
-                    href="{{ $this->verifyBuybackUrl() }}"
-                >
-                    Kembali
-                </x-filament::button>
-            </div>
         </div>
 
         <section class="qc-card qc-items-card">

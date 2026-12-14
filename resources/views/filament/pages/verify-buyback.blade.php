@@ -251,19 +251,6 @@
                         <span class="buyback-item-status">
                             {{ $item->inspection?->result_status === 'approved' ? 'QC lolos' : ($item->inspection ? 'QC ditolak' : 'Menunggu QC') }}
                         </span>
-                        @if (! $item->inspection && auth()->user()?->can('buyback.inspect'))
-                            <a
-                                class="buyback-item-qc-link"
-                                href="{{ \App\Filament\Pages\InspectBuyback::getUrl([
-                                    'transaction' => $transactionId,
-                                    'item' => $item->getKey(),
-                                    ...($scanMode === 'hardware' ? ['scan_mode' => 'hardware'] : []),
-                                ]) }}"
-                            >
-                                <x-filament::icon icon="heroicon-o-clipboard-document-check" class="h-4 w-4" />
-                                <span>Periksa QC</span>
-                            </a>
-                        @endif
                     </article>
                 @endforeach
             </div>
