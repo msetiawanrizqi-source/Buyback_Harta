@@ -201,6 +201,7 @@ class BuybackTransactionResource extends Resource
                     ->searchable(),
                 TextColumn::make('items_count')
                     ->label('Jumlah Barang')
+                    ->state(fn (BuybackTransaction $record): int => $record->itemCountForDisplay())
                     ->numeric()
                     ->suffix(' barang'),
                 TextColumn::make('transaction_status')

@@ -145,6 +145,11 @@ class BuybackTransaction extends Model
         return $this->hasMany(BuybackItem::class, 'transaction_id', 'transaction_id');
     }
 
+    public function itemCountForDisplay(): int
+    {
+        return max((int) $this->expected_item_count, (int) ($this->items_count ?? 0));
+    }
+
     public function scopeStale(Builder $query): Builder
     {
         $cutoff = now()->subHours(self::WORKFLOW_STALE_AFTER_HOURS);

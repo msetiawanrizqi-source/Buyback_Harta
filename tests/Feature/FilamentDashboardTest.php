@@ -2629,6 +2629,93 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('BB-FILTER-RETAIL');
     }
 
+    public function test_transaction_tables_count_expected_goldbar_units_with_scanned_items(): void
+    {
+        $user = $this->createUser('active');
+        $this->actingAs($user);
+        app(GoldTypeSeeder::class)->run();
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Channel Item Count Test',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $goldTypeIds = DB::table('gold_types')
+            ->whereIn('type_name', ['Micro Minted', 'Minted', 'Kilobar'])
+            ->pluck('gold_type_id', 'type_name');
+        $transactions = [];
+
+        foreach (['received', 'completed'] as $status) {
+            $transaction = $this->createDashboardTransaction(
+                $user,
+                $channelId,
+                "BB-ITEM-COUNT-{$status}",
+                $status,
+            );
+            $transaction->update([
+                'expected_item_count' => 6,
+            ]);
+            $transactions[$status] = $transaction;
+
+            DB::table('buyback_transaction_type_targets')->insert([
+                [
+                    'transaction_id' => $transaction->getKey(),
+                    'gold_type_id' => $goldTypeIds['Micro Minted'],
+                    'quantity' => 2,
+                    'gold_type_name_snapshot' => 'Micro Minted',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ],
+                [
+                    'transaction_id' => $transaction->getKey(),
+                    'gold_type_id' => $goldTypeIds['Minted'],
+                    'quantity' => 2,
+                    'gold_type_name_snapshot' => 'Minted',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ],
+                [
+                    'transaction_id' => $transaction->getKey(),
+                    'gold_type_id' => $goldTypeIds['Kilobar'],
+                    'quantity' => 2,
+                    'gold_type_name_snapshot' => 'Kilobar',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ],
+            ]);
+
+            $scannedItems = [
+                ['gold_type_id' => $goldTypeIds['Micro Minted'], 'identification_code' => "MICRO-{$status}-1"],
+                ['gold_type_id' => $goldTypeIds['Micro Minted'], 'identification_code' => "MICRO-{$status}-2"],
+                ['gold_type_id' => $goldTypeIds['Minted'], 'identification_code' => "MINTED-{$status}-1"],
+                ['gold_type_id' => $goldTypeIds['Minted'], 'identification_code' => "MINTED-{$status}-2"],
+            ];
+            DB::table('buyback_items')->insert(array_map(
+                fn (array $item): array => array_merge($item, [
+                    'transaction_id' => $transaction->getKey(),
+                    'identification_method' => 'barcode',
+                    'item_status' => 'pending',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]),
+                $scannedItems,
+            ));
+        }
+
+        $this->assertSame(4, $transactions['received']->items()->count());
+        $this->assertSame(4, $transactions['completed']->items()->count());
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->assertTableColumnStateSet('items_count', 6, record: $transactions['received']);
+        Livewire::test(ListBuybackItems::class)
+            ->assertTableColumnStateSet('items_count', 6, record: $transactions['completed']);
+        Livewire::test(RecentBuybackTransactions::class)
+            ->assertTableColumnStateSet('items_count', 6, record: $transactions['received']);
+    }
+
     public function test_transaction_status_labels_and_filters_cover_all_persisted_statuses(): void
     {
         $user = $this->createUser('active');
