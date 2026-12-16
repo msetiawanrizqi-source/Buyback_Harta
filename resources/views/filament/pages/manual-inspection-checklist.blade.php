@@ -3,52 +3,24 @@
         $goldTypes = $this->goldTypes();
         $checklists = $this->checklists();
         $inactiveChecklists = $this->inactiveChecklists();
-        $matrixColumns = [];
-        $matrixOptionsByChecklist = [];
-
-        foreach ($checklists as $checklist) {
-            $checklistId = $checklist->getKey();
-            $matrixOptionsByChecklist[$checklistId] = $checklist->matrixOptions();
-
-            foreach ($matrixOptionsByChecklist[$checklistId] as $option) {
-                if (in_array(mb_strtolower(trim($option['label'])), ['sesuai', 'tidak sesuai'], true)) {
-                    continue;
-                }
-
-                if (! in_array($option['label'], $matrixColumns, true)) {
-                    $matrixColumns[] = $option['label'];
-                }
-            }
-        }
     @endphp
 
-    <div class="manual-checklist-page">
+    <div class="manual-checklist-page space-y-6">
         @if ($goldTypes->isEmpty())
             <x-filament::section icon="heroicon-o-tag" icon-color="warning">
-                <x-slot name="heading">
-                    Belum ada jenis emas
-                </x-slot>
-                <x-slot name="description">
-                    Tambahkan jenis emas terlebih dahulu sebelum mengelola checklist QC.
-                </x-slot>
+                <x-slot name="heading">Belum ada jenis emas</x-slot>
+                <x-slot name="description">Tambahkan jenis emas sebelum mengelola checklist QC.</x-slot>
             </x-filament::section>
         @else
             <x-filament::section icon="heroicon-o-clipboard-document-check" icon-color="primary">
-                <x-slot name="heading">
-                    Atur Checklist QC
-                </x-slot>
-                <x-slot name="description">
-                    Atur pertanyaan pemeriksaan, pilihan jawaban, dan tindak lanjut QC.
-                </x-slot>
+                <x-slot name="heading">Checklist Pemeriksaan</x-slot>
+                <x-slot name="description">Atur item, bobot, skala, dan kondisi penilaian per jenis emas.</x-slot>
 
                 <div class="manual-checklist-toolbar">
                     <div class="manual-checklist-type-select">
                         <label for="gold-type" class="manual-checklist-field-label">Jenis emas</label>
                         <x-filament::input.wrapper>
-                            <x-filament::input.select
-                                id="gold-type"
-                                wire:model.live="selectedGoldTypeId"
-                            >
+                            <x-filament::input.select id="gold-type" wire:model.live="selectedGoldTypeId">
                                 @foreach ($goldTypes as $goldType)
                                     <option value="{{ $goldType->getKey() }}">
                                         {{ \App\Models\BuybackTransaction::goldTypeLabel($goldType->type_name, null) }}
@@ -75,112 +47,118 @@
 
             @if ($formOpen)
                 <form wire:submit="saveChecklist">
+                    @php
+                        $editingChecklist = $editingChecklistId === null
+                            ? null
+                            : $checklists->firstWhere('checklist_id', $editingChecklistId)
+                                ?? $inactiveChecklists->firstWhere('checklist_id', $editingChecklistId);
+                        $isWeightChecklist = mb_strtolower(trim($checklistName)) === 'berat emas';
+                    @endphp
+
                     <x-filament::section icon="heroicon-o-pencil-square" icon-color="info">
-                        <x-slot name="heading">
-                            {{ $editingChecklistId === null ? 'Pemeriksaan baru' : 'Edit pemeriksaan' }}
-                        </x-slot>
+                        <x-slot name="heading">{{ $editingChecklistId === null ? 'Item pemeriksaan baru' : 'Edit item pemeriksaan' }}</x-slot>
                         <x-slot name="description">
-                            Atur pertanyaan, pilihan jawaban, dan tindak lanjutnya. Pengaturan ini langsung dipakai petugas saat QC.
+                            Perubahan master berlaku untuk transaksi baru; hasil QC lama tetap menggunakan snapshot.
                         </x-slot>
                         <x-slot name="headerEnd">
-                            <x-filament::button
-                                type="button"
-                                color="gray"
-                                outlined
-                                wire:click="cancelForm"
-                            >
+                            <x-filament::button type="button" color="gray" outlined wire:click="cancelForm">
                                 Batal
                             </x-filament::button>
                         </x-slot>
 
-                        <div class="manual-checklist-form-grid">
-                            <div class="manual-checklist-field manual-checklist-option-label-field">
-                                <label for="checklist-name" class="manual-checklist-field-label">
-                                    Nama pemeriksaan <span class="text-danger-600">*</span>
-                                </label>
-                                <x-filament::input.wrapper>
-                                    <x-filament::input
-                                        id="checklist-name"
-                                        type="text"
-                                        wire:model="checklistName"
-                                        maxlength="150"
-                                        required
-                                        autofocus
-                                        placeholder="Contoh: Kondisi segel"
-                                    />
-                                </x-filament::input.wrapper>
-                                @error('checklistName')
-                                    <p class="manual-checklist-field-error">{{ $message }}</p>
-                                @enderror
-                            </div>
+                        <section class="manual-checklist-form-block" aria-labelledby="checklist-info-heading">
+                            <header class="manual-checklist-form-block-header">
+                                <div>
+                                    <h3 id="checklist-info-heading">Bagian 1 · Informasi &amp; Bobot Item</h3>
+                                    <p>
+                                        @if ($isWeightChecklist)
+                                            Atur bobot dan petunjuk; berat aktual akan dinilai dari selisih terhadap berat standar sistem.
+                                        @else
+                                            Atur nama, petunjuk, kewajiban, dan kontribusi item ke skor QC.
+                                        @endif
+                                    </p>
+                                </div>
+                                <div class="manual-checklist-master-status">
+                                    <span class="manual-checklist-field-label">Status master</span>
+                                    <x-filament::badge :color="$editingChecklist?->status === 'inactive' ? 'gray' : 'success'">
+                                        {{ $editingChecklist?->status === 'inactive' ? 'Nonaktif' : 'Aktif' }}
+                                    </x-filament::badge>
+                                </div>
+                            </header>
 
-                            <div class="manual-checklist-field manual-checklist-option-result-field">
-                                <label for="checklist-type" class="manual-checklist-field-label">
-                                    Jenis jawaban <span class="text-danger-600">*</span>
+                            <div class="manual-checklist-item-fields">
+                                <label class="manual-checklist-field">
+                                    <span class="manual-checklist-field-label">Nama item <span class="text-danger-600">*</span></span>
+                                    <x-filament::input.wrapper>
+                                        <x-filament::input
+                                            type="text"
+                                            wire:model.live="checklistName"
+                                            maxlength="150"
+                                            required
+                                            placeholder="Contoh: Kondisi segel"
+                                            :readonly="$editingChecklist?->isGoldWeightChecklist()"
+                                        />
+                                    </x-filament::input.wrapper>
+                                    @error('checklistName')
+                                        <span class="manual-checklist-field-error">{{ $message }}</span>
+                                    @enderror
                                 </label>
-                                <x-filament::input.wrapper>
-                                    <x-filament::input.select id="checklist-type" wire:model.live="inputType">
-                                        <option value="number">Angka / hasil ukur</option>
-                                        <option value="select">Kuesioner (opsi jawaban)</option>
-                                    </x-filament::input.select>
-                                </x-filament::input.wrapper>
-                                <p class="manual-checklist-field-hint">
-                                    Buat pertanyaan dan atur pilihan jawabannya untuk pemeriksaan QC.
-                                </p>
-                            </div>
 
-                            <div class="manual-checklist-field">
-                                <label for="checklist-description" class="manual-checklist-field-label">
-                                    Petunjuk pemeriksaan <span class="manual-checklist-field-hint-inline">(opsional)</span>
+                                @if ($isWeightChecklist)
+                                    <div class="manual-checklist-field">
+                                        <span class="manual-checklist-field-label">Jenis input</span>
+                                        <x-filament::badge color="info" class="manual-checklist-input-type-badge">Toleransi selisih berat</x-filament::badge>
+                                    </div>
+                                @else
+                                    <label class="manual-checklist-field">
+                                        <span class="manual-checklist-field-label">Jenis input</span>
+                                        <x-filament::input.wrapper>
+                                            <x-filament::input.select wire:model.live="inputType">
+                                                <option value="number">Angka / hasil ukur</option>
+                                                <option value="select">Kondisi / skala</option>
+                                            </x-filament::input.select>
+                                        </x-filament::input.wrapper>
+                                    </label>
+                                @endif
+
+                                <label class="manual-checklist-field manual-checklist-field-full">
+                                    <span class="manual-checklist-field-label">Petunjuk pemeriksaan <span class="text-gray-500">(opsional)</span></span>
+                                    <x-filament::input.wrapper>
+                                        <x-filament::input
+                                            type="text"
+                                            wire:model="description"
+                                            maxlength="255"
+                                            placeholder="Petunjuk singkat untuk pemeriksa"
+                                        />
+                                    </x-filament::input.wrapper>
+                                    @error('description')
+                                        <span class="manual-checklist-field-error">{{ $message }}</span>
+                                    @enderror
                                 </label>
-                                <x-filament::input.wrapper>
-                                    <x-filament::input
-                                        id="checklist-description"
-                                        type="text"
-                                        wire:model="description"
-                                        maxlength="255"
-                                        placeholder="Jelaskan apa yang perlu diperiksa"
-                                    />
-                                </x-filament::input.wrapper>
-                                @error('description')
-                                    <p class="manual-checklist-field-error">{{ $message }}</p>
-                                @enderror
                             </div>
 
                             <div class="manual-checklist-required-weight">
                                 <div class="manual-checklist-required-weight-options">
-                                    <label for="checklist-required" class="manual-checklist-required">
-                                        <x-filament::input.checkbox
-                                            id="checklist-required"
-                                            wire:model="isRequired"
-                                        />
+                                    <label class="manual-checklist-required">
+                                        <x-filament::input.checkbox wire:model="isRequired" />
                                         <span>
                                             <span class="manual-checklist-required-title">Wajib diisi</span>
-                                            <span class="manual-checklist-required-description">QC tidak dapat disimpan sebelum pemeriksaan ini diisi.</span>
+                                            <span class="manual-checklist-required-description">QC menunggu item ini sebelum disimpan.</span>
                                         </span>
                                     </label>
-                                    @if ($inputType === 'number')
-                                        <label for="checklist-weight-percentage-enabled" class="manual-checklist-required">
-                                            <x-filament::input.checkbox
-                                                id="checklist-weight-percentage-enabled"
-                                                wire:model.live="weightPercentageEnabled"
-                                            />
-                                            <span>
-                                                <span class="manual-checklist-required-title">Gunakan persentase</span>
-                                                <span class="manual-checklist-required-description">Nonaktifkan agar hasil ukur tidak masuk ke skor bobot QC.</span>
-                                            </span>
-                                        </label>
-                                    @endif
+                                    <label class="manual-checklist-required">
+                                        <x-filament::input.checkbox wire:model.live="weightPercentageEnabled" />
+                                        <span>
+                                            <span class="manual-checklist-required-title">Masukkan ke skor</span>
+                                            <span class="manual-checklist-required-description">Total bobot item aktif perlu 100%.</span>
+                                        </span>
+                                    </label>
                                 </div>
-                                @if ($inputType === 'number')
-                                    <div class="manual-checklist-field">
-                                        <label for="checklist-weight-percentage" class="manual-checklist-field-label">
-                                            Persentase (%)
-                                            @if ($weightPercentageEnabled)
-                                                <span class="text-danger-600">*</span>
-                                            @endif
-                                        </label>
-                                        <input
+
+                                <label class="manual-checklist-field">
+                                    <span class="manual-checklist-field-label">Bobot item (%)</span>
+                                    <x-filament::input.wrapper>
+                                        <x-filament::input
                                             id="checklist-weight-percentage"
                                             type="number"
                                             wire:model="weightPercentage"
@@ -188,156 +166,193 @@
                                             max="100"
                                             step="0.01"
                                             inputmode="decimal"
-                                            @disabled(! $weightPercentageEnabled)
-                                            @required($weightPercentageEnabled)
-                                        >
-                                        @error('weightPercentage')
-                                            <p class="manual-checklist-field-error">{{ $message }}</p>
-                                        @enderror
-                                    </div>
-                                @endif
+                                            :disabled="! $weightPercentageEnabled"
+                                            :required="$weightPercentageEnabled"
+                                        />
+                                    </x-filament::input.wrapper>
+                                    @error('weightPercentage')
+                                        <span class="manual-checklist-field-error">{{ $message }}</span>
+                                    @enderror
+                                </label>
                             </div>
-                        </div>
+                        </section>
 
-                        @if ($inputType === 'select')
-                            <div class="manual-checklist-option-config">
-                                <div class="manual-checklist-option-header">
-                                    <div>
-                                        <h3>Pilihan jawaban</h3>
-                                        <p>Atur setiap kondisi yang dapat dipilih dan hasil QC-nya.</p>
-                                    </div>
-                                    <x-filament::button
-                                        type="button"
-                                        color="gray"
-                                        outlined
-                                        size="sm"
-                                        icon="heroicon-m-plus"
-                                        wire:click="addResponseOption"
-                                    >
-                                        Tambah pilihan
-                                    </x-filament::button>
+                        <section class="manual-checklist-form-block manual-checklist-scale-block" aria-labelledby="checklist-scale-heading">
+                            <div class="manual-checklist-option-header">
+                                <div>
+                                    <h3 id="checklist-scale-heading">
+                                        @if ($isWeightChecklist)
+                                            Bagian 2 · Master Toleransi Selisih Berat Emas
+                                        @else
+                                            Bagian 2 · Skala Penilaian
+                                        @endif
+                                    </h3>
+                                    <p>
+                                        @if ($isWeightChecklist)
+                                            Tentukan rentang selisih inklusif, persentase nilai, dan status toleransi untuk setiap level.
+                                        @else
+                                            Atur nilai, persentase, dan kondisi untuk setiap level.
+                                        @endif
+                                    </p>
                                 </div>
+                                <x-filament::button
+                                    type="button"
+                                    color="gray"
+                                    outlined
+                                    size="sm"
+                                    icon="heroicon-m-plus"
+                                    wire:click="addScaleOption"
+                                    :disabled="count($scaleOptions) >= 10"
+                                >
+                                    Tambah level
+                                </x-filament::button>
+                            </div>
 
-                                @error('responseOptions')
-                                    <p class="manual-checklist-field-error">{{ $message }}</p>
-                                @enderror
+                            @error('scaleOptions')
+                                <p class="manual-checklist-field-error">{{ $message }}</p>
+                            @enderror
 
-                                <div class="manual-checklist-option-list">
-                                    @foreach ($responseOptions as $index => $option)
-                                        <div wire:key="checklist-response-option-{{ $index }}" class="manual-checklist-option-row">
-                                            <span class="manual-checklist-option-number">{{ $index + 1 }}</span>
-                                            <div class="manual-checklist-field manual-checklist-option-label">
-                                                <label for="response-option-label-{{ $index }}" class="manual-checklist-field-label">
-                                                    Label pilihan
-                                                </label>
-                                                <x-filament::input.wrapper>
-                                                    <x-filament::input
-                                                        id="response-option-label-{{ $index }}"
-                                                        type="text"
-                                                        wire:model="responseOptions.{{ $index }}.label"
-                                                        maxlength="100"
-                                                        placeholder="Contoh: Ada dan kondisi baik"
-                                                    />
-                                                </x-filament::input.wrapper>
-                                                @error("responseOptions.{$index}.label")
-                                                    <p class="manual-checklist-field-error">{{ $message }}</p>
-                                                @enderror
-                                            </div>
-                                            <div class="manual-checklist-field manual-checklist-option-result">
-                                                <label for="response-option-result-{{ $index }}" class="manual-checklist-field-label">
-                                                    Hasil pemeriksaan
-                                                </label>
-                                                <x-filament::input.wrapper>
-                                                    <x-filament::input.select
-                                                        id="response-option-result-{{ $index }}"
-                                                        wire:model.live="responseOptions.{{ $index }}.result"
-                                                    >
-                                                        <option value="pass">Sesuai</option>
-                                                        <option value="fail">Tidak sesuai</option>
-                                                    </x-filament::input.select>
-                                                </x-filament::input.wrapper>
-                                                @error("responseOptions.{$index}.result")
-                                                    <p class="manual-checklist-field-error">{{ $message }}</p>
-                                                @enderror
-                                            </div>
-                                            <div class="manual-checklist-field manual-checklist-option-weight">
-                                                <label for="response-option-weight-{{ $index }}" class="manual-checklist-field-label">
-                                                    Persentase (%)
-                                                </label>
-                                                <x-filament::input.wrapper>
-                                                    <x-filament::input
-                                                        id="response-option-weight-{{ $index }}"
-                                                        type="number"
-                                                        wire:model="responseOptions.{{ $index }}.weight_percentage"
-                                                        min="0"
-                                                        max="100"
-                                                        step="0.01"
-                                                        inputmode="decimal"
-                                                        required
-                                                    />
-                                                </x-filament::input.wrapper>
-                                                @error("responseOptions.{$index}.weight_percentage")
-                                                    <p class="manual-checklist-field-error">{{ $message }}</p>
-                                                @enderror
-                                            </div>
-                                            @if (($option['result'] ?? 'fail') === 'fail')
-                                                <div class="manual-checklist-option-reason">
-                                                    <label for="response-option-requires-note-{{ $index }}" class="manual-checklist-required">
-                                                        <x-filament::input.checkbox
-                                                            id="response-option-requires-note-{{ $index }}"
-                                                            wire:model.live="responseOptions.{{ $index }}.requires_note"
-                                                        />
-                                                        <span>
-                                                            <span class="manual-checklist-required-title">Wajibkan alasan</span>
-                                                            <span class="manual-checklist-required-description">Minta penjelasan jika opsi ini dipilih.</span>
-                                                        </span>
+                            <div class="manual-checklist-scale-table-wrap">
+                                <table class="manual-checklist-scale-table {{ $isWeightChecklist ? 'manual-checklist-scale-table-weight' : '' }}">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Nilai skala</th>
+                                            @if ($isWeightChecklist)
+                                                <th scope="col">Selisih minimum (g)</th>
+                                                <th scope="col">Selisih maksimum (g)</th>
+                                            @endif
+                                            <th scope="col">Persentase (%)</th>
+                                            <th scope="col">Deskripsi kondisi</th>
+                                            <th scope="col"><span class="sr-only">Aksi</span></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach ($scaleOptions as $index => $option)
+                                            <tr wire:key="checklist-scale-option-{{ $index }}">
+                                                <td>
+                                                    <label class="manual-checklist-field manual-checklist-scale-field">
+                                                        <span class="sr-only">Nilai skala level {{ $index + 1 }}</span>
+                                                        <x-filament::input.wrapper>
+                                                            <x-filament::input
+                                                                type="number"
+                                                                wire:model="scaleOptions.{{ $index }}.value"
+                                                                min="1"
+                                                                max="100"
+                                                                step="1"
+                                                            />
+                                                        </x-filament::input.wrapper>
+                                                        @error("scaleOptions.{$index}.value")
+                                                            <span class="manual-checklist-field-error">{{ $message }}</span>
+                                                        @enderror
                                                     </label>
-
-                                                    @if ($option['requires_note'] ?? false)
-                                                        <div class="manual-checklist-field">
-                                                            <label for="response-option-note-label-{{ $index }}" class="manual-checklist-field-label">
-                                                                Label alasan <span class="text-danger-600">*</span>
-                                                            </label>
+                                                </td>
+                                                @if ($isWeightChecklist)
+                                                    <td>
+                                                        <label class="manual-checklist-field manual-checklist-scale-field">
+                                                            <span class="sr-only">Selisih minimum skala {{ $option['value'] }}</span>
                                                             <x-filament::input.wrapper>
                                                                 <x-filament::input
-                                                                    id="response-option-note-label-{{ $index }}"
-                                                                    type="text"
-                                                                    wire:model="responseOptions.{{ $index }}.note_label"
-                                                                    maxlength="100"
+                                                                    type="number"
+                                                                    wire:model="scaleOptions.{{ $index }}.minimum_difference"
+                                                                    min="0"
+                                                                    max="999999999.999"
+                                                                    step="0.001"
+                                                                    inputmode="decimal"
+                                                                    placeholder="0.000"
                                                                     required
-                                                                    placeholder="Contoh: Alasan kerusakan"
                                                                 />
                                                             </x-filament::input.wrapper>
-                                                            @error("responseOptions.{$index}.note_label")
-                                                                <p class="manual-checklist-field-error">{{ $message }}</p>
+                                                            @error("scaleOptions.{$index}.minimum_difference")
+                                                                <span class="manual-checklist-field-error">{{ $message }}</span>
                                                             @enderror
-                                                        </div>
+                                                        </label>
+                                                    </td>
+                                                    <td>
+                                                        <label class="manual-checklist-field manual-checklist-scale-field">
+                                                            <span class="sr-only">Selisih maksimum skala {{ $option['value'] }}</span>
+                                                            <x-filament::input.wrapper>
+                                                                <x-filament::input
+                                                                    type="number"
+                                                                    wire:model="scaleOptions.{{ $index }}.maximum_difference"
+                                                                    min="0"
+                                                                    max="999999999.999"
+                                                                    step="0.001"
+                                                                    inputmode="decimal"
+                                                                    placeholder="0.000"
+                                                                    required
+                                                                />
+                                                            </x-filament::input.wrapper>
+                                                            @error("scaleOptions.{$index}.maximum_difference")
+                                                                <span class="manual-checklist-field-error">{{ $message }}</span>
+                                                            @enderror
+                                                        </label>
+                                                    </td>
+                                                @endif
+                                                <td>
+                                                    <label class="manual-checklist-field manual-checklist-scale-field">
+                                                        <span class="sr-only">Persentase nilai level {{ $index + 1 }}</span>
+                                                        <x-filament::input.wrapper>
+                                                            <x-filament::input
+                                                                type="number"
+                                                                wire:model="scaleOptions.{{ $index }}.percentage"
+                                                                min="0"
+                                                                max="100"
+                                                                step="0.01"
+                                                                placeholder="0.00"
+                                                            />
+                                                        </x-filament::input.wrapper>
+                                                        @error("scaleOptions.{$index}.percentage")
+                                                            <span class="manual-checklist-field-error">{{ $message }}</span>
+                                                        @enderror
+                                                    </label>
+                                                </td>
+                                                <td>
+                                                    <label class="manual-checklist-field manual-checklist-scale-field">
+                                                        <span class="sr-only">Deskripsi kondisi level {{ $index + 1 }}</span>
+                                                        <x-filament::input.wrapper>
+                                                            <x-filament::input
+                                                                type="text"
+                                                                wire:model="scaleOptions.{{ $index }}.description"
+                                                                maxlength="255"
+                                                                required
+                                                                placeholder="Contoh: Segel utuh dan sesuai standar"
+                                                            />
+                                                        </x-filament::input.wrapper>
+                                                        @error("scaleOptions.{$index}.description")
+                                                            <span class="manual-checklist-field-error">{{ $message }}</span>
+                                                        @enderror
+                                                    </label>
+                                                </td>
+                                                <td>
+                                                    @if (count($scaleOptions) > 2)
+                                                        <x-filament::icon-button
+                                                            type="button"
+                                                            color="danger"
+                                                            icon="heroicon-m-trash"
+                                                            label="Hapus level {{ $index + 1 }}"
+                                                            wire:click="removeScaleOption({{ $index }})"
+                                                        />
                                                     @endif
-                                                </div>
+                                                </td>
+                                            </tr>
+                                            @if ($isWeightChecklist)
+                                                @error("scaleOptionsRangeOverlap.{$index}")
+                                                    <tr class="manual-checklist-scale-error-row">
+                                                        <td colspan="6">
+                                                            <p class="manual-checklist-field-error" role="alert">{{ $message }}</p>
+                                                        </td>
+                                                    </tr>
+                                                @enderror
                                             @endif
-                                            @if (count($responseOptions) > 2)
-                                                <x-filament::icon-button
-                                                    type="button"
-                                                    color="danger"
-                                                    icon="heroicon-m-trash"
-                                                    label="Hapus pilihan {{ $index + 1 }}"
-                                                    class="manual-checklist-option-remove"
-                                                    wire:click="removeResponseOption({{ $index }})"
-                                                />
-                                            @endif
-                                        </div>
-                                    @endforeach
-                                </div>
-
+                                        @endforeach
+                                    </tbody>
+                                </table>
                             </div>
-                        @endif
+                        </section>
 
                         <div class="manual-checklist-form-footer">
-                            <x-filament::button
-                                type="submit"
-                                icon="heroicon-m-check"
-                            >
-                                {{ $editingChecklistId === null ? 'Tambah ke checklist' : 'Simpan perubahan' }}
+                            <x-filament::button type="submit" icon="heroicon-m-check">
+                                {{ $editingChecklistId === null ? 'Simpan item' : 'Simpan perubahan' }}
                             </x-filament::button>
                         </div>
                     </x-filament::section>
@@ -345,16 +360,10 @@
             @endif
 
             <x-filament::section icon="heroicon-o-list-bullet" icon-color="gray">
-                <x-slot name="heading">
-                    Pemeriksaan aktif
-                </x-slot>
-                <x-slot name="description">
-                    Setiap baris adalah kriteria QC dan kolom menunjukkan kondisi jawaban yang tersedia.
-                </x-slot>
+                <x-slot name="heading">Pemeriksaan aktif</x-slot>
+                <x-slot name="description">Skor setiap item dihitung dari bobot dikali persentase level terpilih.</x-slot>
                 <x-slot name="headerEnd">
-                    <x-filament::badge color="gray">
-                        {{ $checklists->count() }} pemeriksaan
-                    </x-filament::badge>
+                    <x-filament::badge color="gray">{{ $checklists->count() }} item</x-filament::badge>
                 </x-slot>
 
                 @error('inactiveChecklists')
@@ -363,98 +372,102 @@
 
                 @if ($checklists->isEmpty())
                     <div class="manual-checklist-empty">
-                        <x-filament::icon icon="heroicon-o-clipboard-document-list" class="manual-checklist-empty-icon" />
-                        <p class="manual-checklist-empty-title">Belum ada pemeriksaan aktif</p>
-                        <p class="manual-checklist-empty-description">Buat pemeriksaan untuk menambahkannya ke alur QC.</p>
+                        <p class="manual-checklist-empty-title">Belum ada item aktif</p>
+                        <p class="manual-checklist-empty-description">Tambahkan item pemeriksaan untuk menggunakannya pada QC.</p>
                     </div>
                 @else
                     <div class="manual-checklist-matrix-wrap">
                         <table class="manual-checklist-matrix">
                             <thead>
                                 <tr>
-                                    <th>Nama item</th>
-                                    @foreach ($matrixColumns as $column)
-                                        <th>{{ $column }}</th>
-                                    @endforeach
-                                    <th>Status</th>
-                                    <th>Aksi</th>
+                                    <th scope="col">Nama item</th>
+                                    <th scope="col">Bobot</th>
+                                    <th scope="col">Skala dan kondisi</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody>
-                        @foreach ($checklists as $index => $checklist)
-                            @php
-                                $checklistId = $checklist->getKey();
-                                $checklistOptions = $matrixOptionsByChecklist[$checklistId];
-                            @endphp
-                            <tr wire:key="active-checklist-{{ $checklistId }}">
-                                <th scope="row">
-                                    <strong>{{ $checklist->checklist_name }}</strong>
-                                    @if ($checklist->description)
-                                        <small>{{ $checklist->description }}</small>
-                                    @endif
-                                    @if ($checklist->input_type !== 'number')
-                                        <small>{{ $checklist->input_type === 'select' ? 'Kuesioner' : 'Kondisi' }}</small>
-                                    @endif
-                                    @if ($checklist->inspection_details_count > 0)
-                                        <small>Sudah digunakan pada hasil pemeriksaan; tidak dapat dihapus.</small>
-                                    @endif
-                                </th>
-                                @foreach ($matrixColumns as $column)
-                                    @php
-                                        $option = collect($checklistOptions)->firstWhere('label', $column);
-                                    @endphp
-                                    <td>
-                                        @if ($option)
-                                            <span class="manual-checklist-matrix-result {{ $option['result'] === 'fail' ? 'is-fail' : 'is-pass' }}">
-                                                {{ $option['result'] === 'fail' ? 'Tidak sesuai' : 'Sesuai' }}
-                                            </span>
-                                            @if ($option['requires_note'])
-                                                <small>{{ $option['note_label'] }}</small>
+                                @foreach ($checklists as $checklist)
+                                    <tr wire:key="active-checklist-{{ $checklist->getKey() }}">
+                                        <th scope="row">
+                                            <strong>{{ $checklist->checklist_name }}</strong>
+                                            @if ($checklist->description)
+                                                <small>{{ $checklist->description }}</small>
                                             @endif
-                                        @else
-                                            <span class="manual-checklist-matrix-empty">—</span>
-                                        @endif
-                                    </td>
+                                            @if (! $checklist->canBeDeleted())
+                                                <small>Sudah digunakan; item tidak dapat dihapus.</small>
+                                            @endif
+                                        </th>
+                                        <td>
+                                            <span class="manual-checklist-weight-value">
+                                                {{ is_numeric($checklist->weight_percentage) ? number_format((float) $checklist->weight_percentage, 2, ',', '.').'%' : 'Tidak masuk skor' }}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <div class="manual-checklist-active-scales">
+                                                @foreach ($checklist->scaleOptionsForScoring() as $option)
+                                                    <div class="manual-checklist-active-scale">
+                                                        <span class="manual-checklist-active-scale-number" aria-label="Level {{ $option['value'] }}">
+                                                            {{ $option['value'] }}
+                                                        </span>
+                                                        <span class="manual-checklist-active-scale-percentage">
+                                                            {{ number_format((float) $option['percentage'], 2, ',', '.') }}%
+                                                        </span>
+                                                        <span class="manual-checklist-active-scale-description">{{ $option['description'] }}</span>
+                                                        @if ($checklist->hasWeightToleranceOptions())
+                                                            <small>
+                                                                {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $option['minimum_difference']) }}
+                                                                – {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $option['maximum_difference']) }} g
+                                                            </small>
+                                                        @endif
+                                                    </div>
+                                                @endforeach
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <x-filament::badge :color="$checklist->is_required ? 'warning' : 'gray'">
+                                                {{ $checklist->is_required ? 'Wajib' : 'Opsional' }}
+                                            </x-filament::badge>
+                                        </td>
+                                        <td>
+                                            <div class="manual-checklist-row-actions">
+                                                <x-filament::button
+                                                    type="button"
+                                                    color="gray"
+                                                    outlined
+                                                    size="sm"
+                                                    icon="heroicon-m-pencil-square"
+                                                    wire:click="editChecklist({{ $checklist->getKey() }})"
+                                                >
+                                                    Edit
+                                                </x-filament::button>
+                                                <x-filament::button
+                                                    type="button"
+                                                    color="danger"
+                                                    outlined
+                                                    size="sm"
+                                                    icon="heroicon-m-no-symbol"
+                                                    x-on:click="confirmChecklistDeactivation($wire, {{ $checklist->getKey() }})"
+                                                >
+                                                    Nonaktifkan
+                                                </x-filament::button>
+                                                @if ($checklist->canBeDeleted())
+                                                    <x-filament::button
+                                                        type="button"
+                                                        color="danger"
+                                                        outlined
+                                                        size="sm"
+                                                        icon="heroicon-m-trash"
+                                                        x-on:click="confirmChecklistDelete($wire, {{ $checklist->getKey() }})"
+                                                    >
+                                                        Hapus
+                                                    </x-filament::button>
+                                                @endif
+                                            </div>
+                                        </td>
+                                    </tr>
                                 @endforeach
-                                <td>{{ $checklist->is_required ? 'Wajib' : 'Opsional' }}</td>
-                                <td>
-                                    <div class="manual-checklist-row-actions">
-                                        <x-filament::button
-                                            type="button"
-                                            color="gray"
-                                            outlined
-                                            size="sm"
-                                            icon="heroicon-m-pencil-square"
-                                            wire:click="editChecklist({{ $checklistId }})"
-                                        >
-                                            Edit
-                                        </x-filament::button>
-                                        <x-filament::button
-                                            type="button"
-                                            color="danger"
-                                            outlined
-                                            size="sm"
-                                            icon="heroicon-m-no-symbol"
-                                            x-on:click="confirmChecklistDeactivation($wire, {{ $checklistId }})"
-                                        >
-                                            Nonaktifkan
-                                        </x-filament::button>
-                                        @if ($checklist->inspection_details_count === 0)
-                                            <x-filament::button
-                                                type="button"
-                                                color="danger"
-                                                outlined
-                                                size="sm"
-                                                icon="heroicon-m-trash"
-                                                x-on:click="confirmChecklistDelete($wire, {{ $checklistId }})"
-                                            >
-                                                Hapus
-                                            </x-filament::button>
-                                        @endif
-                                    </div>
-                                </td>
-                            </tr>
-                        @endforeach
                             </tbody>
                         </table>
                     </div>
@@ -462,22 +475,11 @@
             </x-filament::section>
 
             @if ($inactiveChecklists->isNotEmpty())
-                <x-filament::section
-                    collapsible
-                    collapsed
-                    icon="heroicon-o-archive-box"
-                    icon-color="gray"
-                >
-                    <x-slot name="heading">
-                        Pemeriksaan nonaktif
-                    </x-slot>
-                    <x-slot name="description">
-                        Checklist ini tidak muncul di QC. Riwayat yang sudah tersimpan tetap aman.
-                    </x-slot>
+                <x-filament::section collapsible collapsed icon="heroicon-o-archive-box" icon-color="gray">
+                    <x-slot name="heading">Pemeriksaan nonaktif</x-slot>
+                    <x-slot name="description">Tidak dipakai pada QC baru; histori transaksi tetap tersimpan.</x-slot>
                     <x-slot name="headerEnd">
-                        <x-filament::badge color="gray">
-                            {{ $inactiveChecklists->count() }} nonaktif
-                        </x-filament::badge>
+                        <x-filament::badge color="gray">{{ $inactiveChecklists->count() }} nonaktif</x-filament::badge>
                     </x-slot>
 
                     <div class="manual-checklist-list manual-checklist-list-inactive">
@@ -486,13 +488,10 @@
                                 <span class="manual-checklist-order">
                                     <x-filament::icon icon="heroicon-m-minus" class="h-4 w-4" />
                                 </span>
-
                                 <div class="manual-checklist-row-content">
                                     <div class="manual-checklist-row-heading">
                                         <h3>{{ $checklist->checklist_name }}</h3>
-                                        <x-filament::badge color="gray">
-                                            {{ match ($checklist->input_type) { 'number' => 'Angka', 'select' => 'Kuesioner', default => 'Jawaban lama' } }}
-                                        </x-filament::badge>
+                                        <x-filament::badge color="gray">Nonaktif</x-filament::badge>
                                         <x-filament::badge :color="$checklist->is_required ? 'warning' : 'gray'">
                                             {{ $checklist->is_required ? 'Wajib' : 'Opsional' }}
                                         </x-filament::badge>
@@ -500,13 +499,10 @@
                                     @if ($checklist->description)
                                         <p class="manual-checklist-row-description">{{ $checklist->description }}</p>
                                     @endif
-                                    @if ($checklist->inspection_details_count > 0)
-                                        <p class="manual-checklist-row-description">
-                                            Sudah digunakan pada hasil pemeriksaan; tidak dapat dihapus.
-                                        </p>
+                                    @if (! $checklist->canBeDeleted())
+                                        <p class="manual-checklist-row-description">Sudah digunakan; item tidak dapat dihapus.</p>
                                     @endif
                                 </div>
-
                                 <div class="manual-checklist-row-actions">
                                     <x-filament::button
                                         type="button"
@@ -528,7 +524,7 @@
                                     >
                                         Aktifkan kembali
                                     </x-filament::button>
-                                    @if ($checklist->inspection_details_count === 0)
+                                    @if ($checklist->canBeDeleted())
                                         <x-filament::button
                                             type="button"
                                             color="danger"

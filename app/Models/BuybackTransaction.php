@@ -80,7 +80,9 @@ class BuybackTransaction extends Model
                     'recommendation_id',
                     'minimum_score',
                     'maximum_score',
+                    'recommendation_label',
                     'recommendation_text',
+                    'color',
                     'is_active',
                 ])
                 ->toArray();

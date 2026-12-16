@@ -113,6 +113,22 @@
                         <span>Waktu pemeriksaan</span>
                         <strong>{{ $item->inspection->inspected_at?->timezone('Asia/Jakarta')->format('d M Y H.i') ?: '—' }}</strong>
                     </div>
+                    <div>
+                        <span>Hasil rekomendasi</span>
+                        <strong>{{ $item->inspection->recommendationLabelForHistory() ?? '—' }}</strong>
+                    </div>
+                    @if (filled($item->inspection->recommendationNoteForHistory()))
+                        <div>
+                            <span>Catatan rekomendasi</span>
+                            <strong>{{ $item->inspection->recommendationNoteForHistory() }}</strong>
+                        </div>
+                    @endif
+                    @if (filled($item->inspection->qc_notes))
+                        <div>
+                            <span>Catatan QC</span>
+                            <strong>{{ $item->inspection->qc_notes }}</strong>
+                        </div>
+                    @endif
                     @if ($item->inspection->rejection_reason)
                         <div>
                             <span>Alasan penolakan</span>
@@ -135,7 +151,35 @@
                                 @foreach ($item->inspection->details as $detail)
                                     <tr>
                                         <td>{{ $detail->checklistNameForHistory() ?? '—' }}</td>
-                                        <td>{{ $this->inspectionDetailValue($detail) }}</td>
+                                        <td>
+                                            @if ($detail->manual_value !== null)
+                                                {{ mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas'
+                                                    ? \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $detail->manual_value).' g'
+                                                    : $detail->manual_value }}
+                                                @if (filled($detail->conditionDescriptionForHistory()))
+                                                    <small class="block">{{ $detail->conditionDescriptionForHistory() }}</small>
+                                                @endif
+                                                @if (mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas' && $detail->standard_weight_snapshot !== null)
+                                                    <small class="block">
+                                                        Standar {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $detail->standard_weight_snapshot) }} g
+                                                        · Selisih {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $detail->weight_difference_snapshot) }} g
+                                                        @if ($detail->tolerance_minimum_snapshot !== null)
+                                                            · Toleransi {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $detail->tolerance_minimum_snapshot) }}
+                                                            – {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $detail->tolerance_maximum_snapshot) }} g
+                                                        @endif
+                                                    </small>
+                                                @endif
+                                            @else
+                                                {{ $this->inspectionDetailValue($detail) }}
+                                            @endif
+                                            @if ($detail->scale_value_snapshot !== null)
+                                                <small class="block">
+                                                    Skala {{ $detail->scale_value_snapshot }} ·
+                                                    {{ number_format((float) $detail->scale_percentage_snapshot, 2, ',', '.') }}% ·
+                                                    Skor {{ number_format((float) $detail->score_snapshot, 2, ',', '.') }}
+                                                </small>
+                                            @endif
+                                        </td>
                                         <td>{{ $detail->notes ?: '—' }}</td>
                                     </tr>
                                 @endforeach

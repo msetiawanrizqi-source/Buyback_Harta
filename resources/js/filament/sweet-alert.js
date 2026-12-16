@@ -96,17 +96,17 @@ window.confirmQcInspectionSave = async (component) => {
             ? 'Belum dihitung'
             : `${new Intl.NumberFormat('id-ID', {
                 maximumFractionDigits: 0,
-            }).format(recommendationScore)}%`;
-        const recommendationNote = preparation.recommendationText
+            }).format(recommendationScore)} / 100`;
+        const recommendationNote = preparation.recommendationLabel || preparation.recommendationText
             ? `<div style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin:10px auto 0;padding:0;font-size:14px;line-height:1.45;text-align:center;overflow-wrap:anywhere;">
                 <span aria-hidden="true" style="flex:0 0 auto;color:#d97706;font-size:13px;line-height:1;">★</span>
-                <span class="buyback-swal-recommendation" style="text-align:center;">${escapeHtml(preparation.recommendationText)}</span>
+                <span class="buyback-swal-recommendation" style="text-align:center;">${escapeHtml(preparation.recommendationLabel || preparation.recommendationText)}${preparation.recommendationText && preparation.recommendationLabel ? `<small style="display:block">${escapeHtml(preparation.recommendationText)}</small>` : ''}</span>
             </div>`
             : '';
         const result = await Swal.fire({
             icon: 'question',
             title: 'Konfirmasi hasil pemeriksaan',
-            html: `<p>Total bobot hasil QC</p><strong>${scoreLabel}</strong>${recommendationNote}`,
+            html: `<p>Skor akhir</p><strong>${scoreLabel}</strong>${recommendationNote}`,
             showCloseButton: true,
             showDenyButton: true,
             confirmButtonText: 'Lolos',

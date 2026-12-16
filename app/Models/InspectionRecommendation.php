@@ -16,7 +16,9 @@ class InspectionRecommendation extends Model
     protected $fillable = [
         'minimum_score',
         'maximum_score',
+        'recommendation_label',
         'recommendation_text',
+        'color',
         'is_active',
     ];
 
@@ -36,7 +38,18 @@ class InspectionRecommendation extends Model
 
     public function canBeDeleted(): bool
     {
-        return ! $this->inspections()->exists();
+        return ! $this->inspections()->exists()
+            && ! BuybackTransaction::query()
+                ->whereNotNull('inspection_recommendations_snapshot')
+                ->whereJsonContains('inspection_recommendations_snapshot', [
+                    'recommendation_id' => (int) $this->getKey(),
+                ])
+                ->exists();
+    }
+
+    public function labelForHistory(): string
+    {
+        return $this->recommendation_label ?: $this->recommendation_text;
     }
 
     protected static function booted(): void

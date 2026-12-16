@@ -45,6 +45,8 @@ class BuybackTransactionTypeTarget extends Model
                     'description',
                     'input_type',
                     'response_options',
+                    'scale_options',
+                    'weight_tolerance_options',
                     'is_required',
                     'weight_percentage',
                     'display_order',
@@ -82,6 +84,18 @@ class BuybackTransactionTypeTarget extends Model
             if (is_array($snapshot['response_options'] ?? null)) {
                 $snapshot['response_options'] = json_encode(
                     $snapshot['response_options'],
+                    JSON_THROW_ON_ERROR,
+                );
+            }
+            if (is_array($snapshot['scale_options'] ?? null)) {
+                $snapshot['scale_options'] = json_encode(
+                    $snapshot['scale_options'],
+                    JSON_THROW_ON_ERROR,
+                );
+            }
+            if (is_array($snapshot['weight_tolerance_options'] ?? null)) {
+                $snapshot['weight_tolerance_options'] = json_encode(
+                    $snapshot['weight_tolerance_options'],
                     JSON_THROW_ON_ERROR,
                 );
             }

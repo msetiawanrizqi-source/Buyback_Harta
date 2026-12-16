@@ -360,21 +360,29 @@
 
     <x-filament::modal id="qc-inspection-modal" width="7xl" stickyFooter>
         <form x-on:submit.prevent="window.confirmQcInspectionSave($wire)" class="qc-modal-form">
-            <header class="qc-modal-heading">
-                <div>
-                    <h2>
-                        Pemeriksaan Emas (QC) —
-                        {{ $this->creatingKilobarItem ? 'Barang Goldbar Baru' : ($modalItem->production_code_snapshot ?: $modalItem->identification_code) }}
-                    </h2>
-                    <p>
-                        {{ $this->creatingKilobarItem ? 'Goldbar · Masukkan kode EMA dan hasil pemeriksaan.' : ($modalItem?->goldTypeLabelForHistory() ?? 'Emas') }}
+            <header class="qc-modal-heading flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div class="min-w-0">
+                    <h2 class="text-lg font-bold text-gray-950 dark:text-white">QC Pemeriksaan Emas</h2>
+                    <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                        Input hasil pemeriksaan sesuai kondisi setiap item. Setiap item memiliki skala, deskripsi, dan bobot yang berbeda.
+                    </p>
+                </div>
+                <div class="shrink-0 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                    <div class="font-semibold text-gray-900 dark:text-white">
+                        {{ $this->creatingKilobarItem ? 'Goldbar baru' : ($modalItem->production_code_snapshot ?: $modalItem->identification_code) }}
+                    </div>
+                    <div>
+                        {{ $this->creatingKilobarItem ? 'Goldbar' : ($modalItem?->goldTypeLabelForHistory() ?? 'Emas') }}
                         @if ($modalItem?->weight_snapshot !== null)
                             · {{ rtrim(rtrim(number_format((float) $modalItem->weight_snapshot, 3, ',', '.'), '0'), ',') }} gram
                         @endif
-                    </p>
+                    </div>
                 </div>
             </header>
 
+            @if ($this->usesCustomScalesForUi())
+                @include('filament.pages.inspect-buyback-custom-qc')
+            @else
             @if ($this->checklists->isEmpty())
                 <div class="qc-info-notice" role="alert">
                     Checklist pemeriksaan untuk jenis emas ini belum tersedia. Hubungi administrator sebelum melanjutkan.
@@ -808,7 +816,9 @@
                     </aside>
                 </div>
             @endif
+            @endif
 
+            @if (! $this->usesCustomScalesForUi())
             <footer class="qc-modal-footer">
                 <div class="qc-modal-total-weight">
                     <span>Total bobot hasil QC</span>
@@ -836,6 +846,7 @@
                     Batal
                 </x-filament::button>
             </footer>
+            @endif
         </form>
     </x-filament::modal>
 </x-filament-panels::page>

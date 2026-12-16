@@ -127,17 +127,21 @@
                         <tbody>
                             @foreach ($items as $index => $item)
                                 @php
-                                    $manualWeight = $item->inspection?->details
-                                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
-                                        ?->manual_value;
-                                    $weightDifference = is_numeric($item->weight_snapshot) && is_numeric($manualWeight)
-                                        ? \App\Filament\Widgets\WeightDiscrepancies::weightDifference($item)
-                                        : null;
+                                    $weightDetail = $item->inspection?->details
+                                        ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas');
+                                    $manualWeight = $weightDetail?->manual_value;
+                                    $weightDifference = is_numeric($weightDetail?->weight_difference_snapshot)
+                                        ? (float) $weightDetail->weight_difference_snapshot
+                                        : (is_numeric($item->weight_snapshot) && is_numeric($manualWeight)
+                                            ? \App\Filament\Widgets\WeightDiscrepancies::weightDifference($item)
+                                            : null);
                                     $formattedWeightDifference = $weightDifference !== null
                                         ? \App\Filament\Widgets\WeightDiscrepancies::formatWeight($weightDifference)
                                         : null;
                                     $isWeightDifferenceAboveTolerance = $weightDifference !== null
-                                        && $weightDifference > \App\Filament\Widgets\WeightDiscrepancies::TOLERANCE_GRAMS;
+                                        && ($weightDetail?->tolerance_minimum_snapshot !== null
+                                            ? $weightDetail->result === 'fail'
+                                            : $weightDifference > \App\Filament\Widgets\WeightDiscrepancies::TOLERANCE_GRAMS);
                                     $displayIdentificationCode = mb_strtolower(trim($item->goldTypeNameForHistory() ?? '')) === 'kilobar'
                                         && filled($item->ema_code_snapshot)
                                         ? $item->ema_code_snapshot
@@ -185,6 +189,13 @@
                                                 @endif
                                                 {{ $formattedWeightDifference }} g
                                             </span>
+                                            @if ($weightDetail?->tolerance_minimum_snapshot !== null)
+                                                <small class="block">
+                                                    Toleransi
+                                                    {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $weightDetail->tolerance_minimum_snapshot) }}
+                                                    – {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $weightDetail->tolerance_maximum_snapshot) }} g
+                                                </small>
+                                            @endif
                                         @else
                                             <span class="buyback-detail-weight-difference is-unavailable">—</span>
                                         @endif
@@ -216,10 +227,13 @@
                                                         <span>
                                                             <strong>{{ $detail->checklistNameForHistory() ?? '—' }}</strong>
                                                             <span>
-                                                                @if (filled($detail->response_value))
-                                                                    {{ $detail->response_value }}
-                                                                @elseif ($detail->manual_value !== null)
-                                                                    {{ $detail->manual_value }}{{ mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas' ? ' g' : '' }}
+                                                                @if ($detail->manual_value !== null)
+                                                                    {{ mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas'
+                                                                        ? \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $detail->manual_value).' g'
+                                                                        : $detail->manual_value }}
+                                                                    @if (filled($detail->conditionDescriptionForHistory()))
+                                                                        <small>{{ $detail->conditionDescriptionForHistory() }}</small>
+                                                                    @endif
                                                                 @else
                                                                     {{ $this->inspectionDetailValue($detail) }}
                                                                 @endif
@@ -227,6 +241,13 @@
                                                             @if (is_numeric($detail->weightPercentageForHistory()))
                                                                 <small>
                                                                     Bobot: {{ number_format((float) $detail->weightPercentageForHistory(), 2, ',', '.') }}%
+                                                                </small>
+                                                            @endif
+                                                            @if ($detail->scale_value_snapshot !== null)
+                                                                <small>
+                                                                    Skala {{ $detail->scale_value_snapshot }} ·
+                                                                    Nilai {{ number_format((float) $detail->scale_percentage_snapshot, 2, ',', '.') }}% ·
+                                                                    Skor {{ number_format((float) $detail->score_snapshot, 2, ',', '.') }}
                                                                 </small>
                                                             @endif
                                                             @if (filled($detail->notes))
@@ -248,7 +269,26 @@
                                             —
                                         @endif
                                     </td>
-                                    <td><span class="buyback-detail-recommendation">{{ $this->recommendationTextForInspection($item->inspection) ?? '-' }}</span></td>
+                                    <td>
+                                        @if ($item->inspection)
+                                            <span class="buyback-detail-recommendation">
+                                                {{ $item->inspection->recommendationLabelForHistory()
+                                                    ?? $this->recommendationTextForInspection($item->inspection)
+                                                    ?? '-' }}
+                                            </span>
+                                            @if (filled($item->inspection->recommendationNoteForHistory() ?? $this->recommendationTextForInspection($item->inspection)))
+                                                <small class="block">
+                                                    {{ $item->inspection->recommendationNoteForHistory()
+                                                        ?? $this->recommendationTextForInspection($item->inspection) }}
+                                                </small>
+                                            @endif
+                                            @if (filled($item->inspection->qc_notes))
+                                                <small class="block">Catatan QC: {{ $item->inspection->qc_notes }}</small>
+                                            @endif
+                                        @else
+                                            -
+                                        @endif
+                                    </td>
                                 </tr>
                             @endforeach
                         </tbody>

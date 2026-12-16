@@ -375,6 +375,7 @@
 
             return $recommendation?->recommendation_text;
         };
+        $recommendationLabelForScore = static fn ($inspection): ?string => $inspection?->recommendationLabelForHistory();
         $formatQcScore = static function (mixed $score): string {
             if (! is_numeric($score)) {
                 return '-';
@@ -519,7 +520,15 @@
                                             </div>
                                         </td>
                                         <td>{{ $formatQcScore($item->inspection?->recommendation_score) }}</td>
-                                        <td>{{ $recommendationTextForScore($item->inspection) ?? '-' }}</td>
+                                        <td>
+                                            <strong>{{ $recommendationLabelForScore($item->inspection) ?? '-' }}</strong>
+                                            @if (filled($recommendationTextForScore($item->inspection)))
+                                                <small class="block">{{ $recommendationTextForScore($item->inspection) }}</small>
+                                            @endif
+                                            @if (filled($item->inspection?->qc_notes))
+                                                <small class="block">Catatan QC: {{ $item->inspection->qc_notes }}</small>
+                                            @endif
+                                        </td>
                                     </tr>
                                 @endforeach
                             @empty
@@ -605,7 +614,15 @@
                                             </div>
                                         </td>
                                         <td>{{ $formatQcScore($item->inspection?->recommendation_score) }}</td>
-                                        <td>{{ $recommendationTextForScore($item->inspection) ?? '-' }}</td>
+                                        <td>
+                                            <strong>{{ $recommendationLabelForScore($item->inspection) ?? '-' }}</strong>
+                                            @if (filled($recommendationTextForScore($item->inspection)))
+                                                <small class="block">{{ $recommendationTextForScore($item->inspection) }}</small>
+                                            @endif
+                                            @if (filled($item->inspection?->qc_notes))
+                                                <small class="block">Catatan QC: {{ $item->inspection->qc_notes }}</small>
+                                            @endif
+                                        </td>
                                     </tr>
                                 @endforeach
                             @empty

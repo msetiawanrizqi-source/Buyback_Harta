@@ -25,19 +25,21 @@ class InspectionChecklistSeeder extends Seeder
                 ],
             );
 
-            InspectionChecklist::query()->updateOrCreate(
-                [
-                    'gold_type_id' => $goldType->getKey(),
-                    'checklist_name' => 'Berat Emas',
-                ],
-                [
-                    'description' => 'Masukkan berat emas hasil pengukuran manual dalam gram.',
-                    'input_type' => 'number',
-                    'is_required' => true,
-                    'display_order' => 20,
-                    'status' => 'active',
-                ],
-            );
+            $weightChecklist = InspectionChecklist::query()->firstOrNew([
+                'gold_type_id' => $goldType->getKey(),
+                'checklist_name' => 'Berat Emas',
+            ]);
+            $weightChecklist->fill([
+                'description' => 'Ukur berat aktual dan cocokkan selisihnya dengan toleransi pada master data.',
+                'input_type' => 'select',
+                'is_required' => true,
+                'display_order' => 20,
+                'status' => 'active',
+            ]);
+            if (! is_array($weightChecklist->weight_tolerance_options) || $weightChecklist->weight_tolerance_options === []) {
+                $weightChecklist->weight_tolerance_options = InspectionChecklist::defaultWeightToleranceOptions();
+            }
+            $weightChecklist->save();
 
             InspectionChecklist::query()
                 ->where('gold_type_id', $goldType->getKey())

@@ -17,6 +17,8 @@ class Inspection extends Model
         'recommendation_score',
         'recommendation_id',
         'recommendation_text_snapshot',
+        'recommendation_snapshot',
+        'qc_notes',
         'inspector_name_snapshot',
         'inspector_department_name_snapshot',
         'rejection_reason',
@@ -30,6 +32,7 @@ class Inspection extends Model
             'inspected_at' => 'datetime',
             'evidence_files' => 'array',
             'recommendation_score' => 'decimal:2',
+            'recommendation_snapshot' => 'array',
         ];
     }
 
@@ -93,6 +96,41 @@ class Inspection extends Model
     public function recommendation(): BelongsTo
     {
         return $this->belongsTo(InspectionRecommendation::class, 'recommendation_id', 'recommendation_id');
+    }
+
+    public function recommendationLabelForHistory(): ?string
+    {
+        $snapshotLabel = $this->recommendation_snapshot['recommendation_label'] ?? null;
+
+        if (filled($snapshotLabel)) {
+            return $snapshotLabel;
+        }
+
+        if (filled($this->recommendation_text_snapshot)) {
+            return $this->recommendation_text_snapshot;
+        }
+
+        return $this->recommendation?->labelForHistory();
+    }
+
+    public function recommendationNoteForHistory(): ?string
+    {
+        $snapshotText = $this->recommendation_snapshot['recommendation_text'] ?? null;
+
+        if (filled($snapshotText)) {
+            return $snapshotText;
+        }
+
+        if (filled($this->recommendation_text_snapshot)) {
+            return $this->recommendation_text_snapshot;
+        }
+
+        return $this->recommendation?->recommendation_text;
+    }
+
+    public function recommendationColorForHistory(): string
+    {
+        return $this->recommendation_snapshot['color'] ?? $this->recommendation?->color ?? 'gray';
     }
 
     public function details(): HasMany

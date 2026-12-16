@@ -63,6 +63,17 @@ class InspectBuyback extends Page
      */
     public array $checklistNotes = [];
 
+    /**
+     * @var array<int, int|string|null>
+     */
+    public array $scaleValues = [];
+
+    public string $qcNotes = '';
+
+    public bool $showScaleDetails = true;
+
+    public ?int $activeScaleChecklistId = null;
+
     public string $manualEmaCode = '';
 
     public bool $emaCodeMismatch = false;
@@ -115,6 +126,60 @@ class InspectBuyback extends Page
     public function updatedMintedStatusFilter(): void
     {
         $this->normalizeMintedStatusFilter();
+    }
+
+    public function updatedChecklistValues(mixed $value, mixed $key = null): void
+    {
+        if (! $this->usesCustomScales() || $key === null) {
+            return;
+        }
+
+        $checklist = $this->checklists->firstWhere('checklist_id', (int) $key);
+        if ($checklist === null) {
+            return;
+        }
+
+        if ($this->usesWeightToleranceMeasurement($checklist)) {
+            $option = $this->weightToleranceOptionForActual($checklist, $value);
+            $this->scaleValues[$checklist->getKey()] = $option['value'] ?? '';
+            $this->resetValidation("checklistValues.{$checklist->getKey()}");
+            $this->resetValidation("scaleValues.{$checklist->getKey()}");
+
+            return;
+        }
+
+        if ($checklist->input_type === 'number') {
+            return;
+        }
+
+        $options = collect($this->scaleOptionsForChecklist($checklist));
+        $option = $checklist->input_type === 'select'
+            ? $options->first(fn (array $scale): bool => $scale['description'] === (string) $value)
+            : $this->scaleOptionForChecklistValue($checklist, $value, $options->all());
+
+        $this->scaleValues[$checklist->getKey()] = $option['value'] ?? '';
+    }
+
+    public function updatedWeightConditions(mixed $value, mixed $key = null): void
+    {
+        if (! $this->usesCustomScales() || $key === null) {
+            return;
+        }
+
+        $checklist = $this->checklists->firstWhere('checklist_id', (int) $key);
+        if (
+            $checklist === null
+            || ! $checklist->isGoldWeightChecklist()
+            || $this->usesWeightToleranceMeasurement($checklist)
+        ) {
+            return;
+        }
+
+        $result = $value === 'not_matching' ? 'fail' : 'pass';
+        $option = collect($this->scaleOptionsForChecklist($checklist))
+            ->first(fn (array $scale): bool => $scale['result'] === $result);
+
+        $this->scaleValues[$checklist->getKey()] = $option['value'] ?? '';
     }
 
     private function normalizeMintedStatusFilter(): void
@@ -265,6 +330,21 @@ class InspectBuyback extends Page
             $isWeightChecklist = $checklist->input_type === 'number'
                 && mb_strtolower(trim($checklist->checklist_name)) === 'berat emas';
 
+            if ($this->usesCustomScales()) {
+                $selectedScale = $this->selectedScaleOption($checklist);
+
+                if (
+                    ($checklist->is_required || filled($value))
+                    && $selectedScale === null
+                ) {
+                    $missing++;
+                } elseif ($selectedScale !== null && $selectedScale['result'] === 'fail') {
+                    $failed++;
+                }
+
+                continue;
+            }
+
             if ($isWeightChecklist) {
                 $condition = $this->weightCondition((int) $checklist->getKey());
 
@@ -333,59 +413,85 @@ class InspectBuyback extends Page
 
     public function hasCompleteWeightConfiguration(): bool
     {
-        if ($this->checklists->isEmpty()) {
+        $weights = $this->scoringWeightsByChecklist();
+
+        return $weights !== []
+            && array_sum(array_map(
+                fn (float $weight): int => (int) round($weight * 100),
+                $weights,
+            )) === 10000;
+    }
+
+    public function canSaveQc(): bool
+    {
+        if (
+            $this->transaction->transaction_status === 'completed'
+            || $this->checklists->isEmpty()
+        ) {
             return false;
         }
 
-        $totalWeightHundredths = 0;
-
-        foreach ($this->checklists as $checklist) {
-            if ($checklist->input_type === 'number' && $checklist->weight_percentage === null) {
-                continue;
+        if ($this->usesCustomScales()) {
+            if (! $this->hasCompleteWeightConfiguration()) {
+                return false;
             }
 
-            if ($checklist->input_type === 'select') {
-                $passingWeights = [];
-
-                foreach ($checklist->response_options ?? [] as $option) {
-                    $weightPercentage = $this->weightPercentageFor($checklist, $option);
-
-                    if ($weightPercentage === null) {
-                        return false;
-                    }
-
-                    if (($option['result'] ?? null) === 'pass') {
-                        $passingWeights[] = $weightPercentage;
-                    }
-                }
-
-                if ($passingWeights === []) {
-                    return false;
-                }
-
-                $weightPercentage = max($passingWeights);
-            } else {
-                $weightPercentage = $this->weightPercentageFor($checklist);
-
-                if ($weightPercentage === null) {
-                    return false;
-                }
+            if ($this->itemIsKilobar && ! $this->emaCodeMismatch && blank($this->manualEmaCode)) {
+                return false;
             }
 
-            $totalWeightHundredths += (int) round($weightPercentage * 100);
+            if ($this->itemIsKilobar && $this->emaCodeMismatch && blank($this->emaCodeMismatchReason)) {
+                return false;
+            }
+
+            return $this->checklistReadiness()['missing'] === 0;
         }
 
-        return $totalWeightHundredths === 10000;
+        return true;
     }
 
     public function recommendationScore(): ?float
     {
+        if ($this->usesCustomScales()) {
+            $score = 0.0;
+            $hasCalculatedWeight = false;
+
+            foreach ($this->checklists as $checklist) {
+                $weight = $this->weightPercentageFor($checklist);
+                $option = $this->selectedScaleOption($checklist);
+
+                if ($weight === null || $weight <= 0 || $option === null) {
+                    continue;
+                }
+
+                $hasCalculatedWeight = true;
+                $score += $weight * (float) $option['percentage'] / 100;
+            }
+
+            if ($this->itemIsKilobar && is_numeric($this->emaCodeWeightPercentage())) {
+                $emaWeight = (float) $this->emaCodeWeightPercentage();
+
+                if ($emaWeight > 0 && ($this->emaCodeMismatch || filled($this->manualEmaCode))) {
+                    $hasCalculatedWeight = true;
+                    if (! $this->emaCodeMismatch) {
+                        $score += $emaWeight;
+                    }
+                }
+            }
+
+            return $hasCalculatedWeight ? round($score, 2) : null;
+        }
+
         $scoreHundredths = 0;
         $maximumScoreHundredths = 0;
         $hasCalculatedWeight = false;
 
         foreach ($this->checklists as $checklist) {
-            if ($checklist->input_type === 'number' && $checklist->weight_percentage === null) {
+            if (
+                $checklist->input_type === 'number'
+                && $checklist->weight_percentage === null
+                && ! $checklist->isGoldWeightChecklist()
+            ) {
                 continue;
             }
 
@@ -394,8 +500,7 @@ class InspectBuyback extends Page
             $selectedOption = $checklist->input_type === 'select'
                 ? $this->selectedResponseOption($checklist)
                 : null;
-            $isWeightChecklist = $checklist->input_type === 'number'
-                && mb_strtolower(trim($checklist->checklist_name)) === 'berat emas';
+            $isWeightChecklist = $checklist->isGoldWeightChecklist();
             $contributesWeight = match (true) {
                 $checklist->input_type === 'select' => $selectedOption !== null,
                 $isWeightChecklist => $this->weightCondition($key) === 'matching',
@@ -486,16 +591,185 @@ class InspectBuyback extends Page
         $checklist = $this->checklists->firstWhere('checklist_id', $checklistId);
         abort_unless(
             $checklist !== null
-                && $checklist->input_type === 'number'
-                && mb_strtolower(trim($checklist->checklist_name)) === 'berat emas',
+                && $checklist->isGoldWeightChecklist()
+                && ! $this->usesWeightToleranceMeasurement($checklist),
             404,
         );
 
         $this->weightConditions[$checklistId] = $value;
 
+        if ($this->usesCustomScales()) {
+            $result = $value === 'not_matching' ? 'fail' : 'pass';
+            $scale = collect($this->scaleOptionsForChecklist($checklist))
+                ->first(fn (array $option): bool => $option['result'] === $result);
+            $this->scaleValues[$checklistId] = $scale['value'] ?? '';
+        }
+
         if ($value !== 'not_matching') {
             $this->checklistNotes[$checklistId] = '';
         }
+    }
+
+    public function setScaleValue(int $checklistId, string $value): void
+    {
+        abort_unless(auth()->user()?->can('buyback.inspect'), 403);
+        abort_unless($this->transaction->transaction_status !== 'completed', 403);
+
+        $checklist = $this->checklists->firstWhere('checklist_id', $checklistId);
+        abort_unless($checklist !== null, 404);
+        abort_unless(! $this->usesWeightToleranceMeasurement($checklist), 422);
+        abort_unless(
+            $value === ''
+                || collect($this->scaleOptionsForChecklist($checklist))
+                    ->contains(fn (array $option): bool => (string) $option['value'] === $value),
+            422,
+        );
+
+        $this->scaleValues[$checklistId] = $value === '' ? '' : (int) $value;
+        $option = $value === ''
+            ? null
+            : collect($this->scaleOptionsForChecklist($checklist))->first(
+                fn (array $scale): bool => (string) $scale['value'] === $value,
+            );
+
+        if ($checklist->isGoldWeightChecklist()) {
+            $this->weightConditions[$checklistId] = match ($option['result'] ?? null) {
+                'pass' => 'matching',
+                'fail' => 'not_matching',
+                default => '',
+            };
+            if ($checklist->input_type === 'select') {
+                $this->checklistValues[$checklistId] = $option['description'] ?? '';
+            }
+        } elseif ($checklist->input_type === 'select') {
+            $this->checklistValues[$checklistId] = $option['description'] ?? '';
+        } elseif ($checklist->input_type === 'checkbox') {
+            $this->checklistValues[$checklistId] = match ($option['result'] ?? null) {
+                'pass' => $this->isBullionProtectChecklist($checklist) ? 'present' : true,
+                'fail' => $this->isBullionProtectChecklist($checklist) ? 'missing' : false,
+                default => '',
+            };
+        }
+
+        if (
+            $option === null
+            || $option['result'] !== 'fail'
+            || ! ($option['requires_note'] ?? false)
+        ) {
+            $this->checklistNotes[$checklistId] = '';
+        }
+
+        $this->resetValidation("scaleValues.{$checklistId}");
+        $this->resetValidation("checklistValues.{$checklistId}");
+    }
+
+    /**
+     * @return array{value: int, percentage: float, description: string, result: string, requires_note: bool, note_label: ?string}|null
+     */
+    public function selectedScaleOption(InspectionChecklist $checklist): ?array
+    {
+        $selectedValue = $this->scaleValues[$checklist->getKey()] ?? null;
+
+        if ($selectedValue === null || $selectedValue === '') {
+            return null;
+        }
+
+        return collect($this->scaleOptionsForChecklist($checklist))
+            ->first(fn (array $option): bool => (string) $option['value'] === (string) $selectedValue);
+    }
+
+    public function standardWeightForChecklist(InspectionChecklist $checklist): ?float
+    {
+        if (! $checklist->hasWeightToleranceOptions() || $this->creatingKilobarItem) {
+            return null;
+        }
+
+        $standardWeight = $this->item->weight_snapshot;
+
+        return is_numeric($standardWeight) && (float) $standardWeight > 0
+            ? (float) $standardWeight
+            : null;
+    }
+
+    public function scaleOptionsForChecklist(InspectionChecklist $checklist): array
+    {
+        return $checklist->hasWeightToleranceOptions()
+            && ! $this->usesWeightToleranceMeasurement($checklist)
+            ? $checklist->legacyScaleOptionsForScoring()
+            : $checklist->scaleOptionsForScoring();
+    }
+
+    private function usesWeightToleranceMeasurement(InspectionChecklist $checklist): bool
+    {
+        return $checklist->hasWeightToleranceOptions()
+            && $this->standardWeightForChecklist($checklist) !== null;
+    }
+
+    public function weightDifferenceForChecklist(InspectionChecklist $checklist, mixed $actualWeight = null): ?float
+    {
+        $standardWeight = $this->standardWeightForChecklist($checklist);
+        $actualWeight ??= $this->checklistValues[$checklist->getKey()] ?? null;
+
+        if ($standardWeight === null || ! is_numeric($actualWeight) || (float) $actualWeight <= 0) {
+            return null;
+        }
+
+        return abs(
+            (int) round($standardWeight * 1000)
+            - (int) round((float) $actualWeight * 1000),
+        ) / 1000;
+    }
+
+    /**
+     * @return array{value: int|string, percentage: float|string, description: string, result: string, requires_note: bool, note_label: ?string, minimum_difference?: string, maximum_difference?: string}|null
+     */
+    private function weightToleranceOptionForActual(InspectionChecklist $checklist, mixed $actualWeight): ?array
+    {
+        $difference = $this->weightDifferenceForChecklist($checklist, $actualWeight);
+        if ($difference === null) {
+            return null;
+        }
+
+        $differenceInThousandths = (int) round($difference * 1000);
+
+        return collect($checklist->scaleOptionsForScoring())->first(
+            fn (array $option): bool => is_numeric($option['minimum_difference'] ?? null)
+                && is_numeric($option['maximum_difference'] ?? null)
+                && $differenceInThousandths >= (int) round((float) $option['minimum_difference'] * 1000)
+                && $differenceInThousandths <= (int) round((float) $option['maximum_difference'] * 1000),
+        );
+    }
+
+    public function scoreForChecklist(InspectionChecklist $checklist): ?float
+    {
+        $option = $this->selectedScaleOption($checklist);
+        $weight = $this->weightPercentageFor($checklist);
+
+        return $option === null || $weight === null
+            ? null
+            : round($weight * (float) $option['percentage'] / 100, 4);
+    }
+
+    public function itemWeightPercentage(InspectionChecklist $checklist): ?float
+    {
+        return $this->weightPercentageFor($checklist);
+    }
+
+    public function scaleDetailsChecklist(): ?InspectionChecklist
+    {
+        return $this->checklists->firstWhere('checklist_id', $this->activeScaleChecklistId)
+            ?? $this->checklists->first();
+    }
+
+    public function selectScaleDetailsChecklist(int $checklistId): void
+    {
+        abort_unless($this->checklists->contains('checklist_id', $checklistId), 404);
+        $this->activeScaleChecklistId = $checklistId;
+    }
+
+    public function toggleScaleDetails(): void
+    {
+        $this->showScaleDetails = ! $this->showScaleDetails;
     }
 
     public function setWeightMismatch(int $checklistId, bool $isMismatch): void
@@ -510,6 +784,9 @@ class InspectBuyback extends Page
         abort_unless($this->itemIsKilobar, 404);
 
         $this->emaCodeMismatch = $isMismatch;
+        if ($isMismatch) {
+            $this->manualEmaCode = '';
+        }
         $this->resetValidation('manualEmaCode');
         $this->resetValidation('emaCodeMismatchReason');
 
@@ -551,14 +828,11 @@ class InspectBuyback extends Page
                 return true;
             }
 
-            $isWeightChecklist = $checklist->input_type === 'number'
-                && mb_strtolower(trim($checklist->checklist_name)) === 'berat emas';
-
-            if ($isWeightChecklist && $this->weightCondition((int) $checklist->getKey()) !== match ($detail->result) {
-                'pass', 'measured' => 'matching',
-                'fail' => 'not_matching',
-                default => '',
-            }) {
+            if (
+                $checklist->isGoldWeightChecklist()
+                && $this->usesCustomScales()
+                && (string) ($this->scaleValues[$checklist->getKey()] ?? '') !== (string) ($detail->scale_value_snapshot ?? '')
+            ) {
                 return true;
             }
 
@@ -567,17 +841,27 @@ class InspectBuyback extends Page
             }
 
             if ($checklist->input_type === 'select') {
-                if ((string) $value !== (string) ($detail->response_value ?? '')) {
+                if (
+                    (string) $value !== (string) ($detail->response_value ?? '')
+                    && ! $this->usesCustomScales()
+                ) {
                     return true;
                 }
 
-                $expectedResult = $selectedOption['result'] ?? 'skipped';
+                $selectedScale = $this->selectedScaleOption($checklist);
+                $expectedResult = $selectedScale['result'] ?? $selectedOption['result'] ?? 'skipped';
 
                 if ($detail->result !== $expectedResult) {
                     return true;
                 }
 
                 continue;
+            }
+
+            if ($this->usesCustomScales()) {
+                if ((string) ($this->scaleValues[$checklist->getKey()] ?? '') !== (string) ($detail->scale_value_snapshot ?? '')) {
+                    return true;
+                }
             }
 
             if ($checklist->input_type === 'checkbox') {
@@ -619,6 +903,10 @@ class InspectBuyback extends Page
             if ($currentValue !== $savedValue) {
                 return true;
             }
+        }
+
+        if (trim($this->qcNotes) !== trim((string) ($inspection->qc_notes ?? ''))) {
+            return true;
         }
 
         if (! $this->itemIsKilobar) {
@@ -665,6 +953,7 @@ class InspectBuyback extends Page
         abort_unless($checklist !== null && $this->isBullionProtectChecklist($checklist), 404);
 
         $this->checklistValues[$checklistId] = $value;
+        $this->updatedChecklistValues($value, $checklistId);
 
         if (! in_array($value, ['missing', 'damaged'], true)) {
             $this->checklistNotes[$checklistId] = '';
@@ -686,6 +975,7 @@ class InspectBuyback extends Page
         );
 
         $this->checklistValues[$checklistId] = $value === '' ? '' : $value === '1';
+        $this->updatedChecklistValues($this->checklistValues[$checklistId], $checklistId);
     }
 
     public function setSelectChecklistValue(int $checklistId, string $value): void
@@ -704,6 +994,12 @@ class InspectBuyback extends Page
         $selectionChanged = ($this->checklistValues[$checklistId] ?? '') !== $value;
         $this->checklistValues[$checklistId] = $value;
         $option = $this->selectedResponseOption($checklist);
+
+        if ($this->usesCustomScales()) {
+            $scaleOption = collect($this->scaleOptionsForChecklist($checklist))
+                ->first(fn (array $scale): bool => $scale['description'] === $value);
+            $this->scaleValues[$checklistId] = $scaleOption['value'] ?? '';
+        }
 
         if ($selectionChanged
             || $option === null
@@ -764,9 +1060,16 @@ class InspectBuyback extends Page
         );
 
         $checklists = $this->checklists;
+        if ($this->usesCustomScales()) {
+            foreach ($checklists as $checklist) {
+                $this->synchronizeChecklistFromScale($checklist);
+            }
+        }
+
         $rules = [
             'checklistValues' => ['required', 'array', 'min:1'],
             'checklistNotes' => ['nullable', 'array'],
+            'qcNotes' => ['nullable', 'string', 'max:500'],
             'manualEmaCode' => ['nullable', 'string', 'max:100', 'regex:/^\d+$/'],
         ];
         $messages = [
@@ -790,31 +1093,52 @@ class InspectBuyback extends Page
             $field = "checklistValues.{$key}";
             $noteField = "checklistNotes.{$key}";
             $isBullionProtect = $this->isBullionProtectChecklist($checklist);
-            $isWeightChecklist = $checklist->input_type === 'number'
-                && mb_strtolower(trim($checklist->checklist_name)) === 'berat emas';
+            $isWeightChecklist = $checklist->isGoldWeightChecklist()
+                && ! $this->usesCustomScales();
+            $isWeightToleranceChecklist = $this->usesWeightToleranceMeasurement($checklist);
             $selectedOption = $checklist->input_type === 'select'
                 ? $this->selectedResponseOption($checklist)
                 : null;
-            $requiresNote = ($isBullionProtect && in_array(
-                $this->checklistValues[$key] ?? '',
-                ['missing', 'damaged'],
-                true,
-            )) || (
-                $isWeightChecklist
-                && $this->weightCondition($key) === 'not_matching'
-            ) || (
-                $selectedOption !== null
-                && $selectedOption['result'] === 'fail'
-                && ($selectedOption['requires_note'] ?? false)
-            );
-            $rules[$noteField] = $requiresNote
-                ? ['required', 'string', 'max:1000']
-                : ['nullable', 'string', 'max:1000'];
-            $messages["{$noteField}.required"] = $isBullionProtect
-                ? 'Alasan wajib diisi untuk BullionProtect yang tidak ada atau rusak.'
-                : ($isWeightChecklist
-                    ? 'Alasan wajib diisi jika berat tidak sesuai.'
-                    : ($selectedOption['note_label'] ?? 'Alasan wajib diisi untuk hasil tidak sesuai.'));
+            $selectedScaleOption = $this->usesCustomScales()
+                ? $this->selectedScaleOption($checklist)
+                : null;
+            if ($this->usesCustomScales()) {
+                $scaleValues = collect($this->scaleOptionsForChecklist($checklist))
+                    ->pluck('value')
+                    ->map(fn (mixed $value): string => (string) $value)
+                    ->all();
+                $hasActualWeight = $isWeightToleranceChecklist
+                    && filled($this->checklistValues[$key] ?? null);
+                $requiresScale = $checklist->is_required || $hasActualWeight;
+                $rules["scaleValues.{$key}"] = $requiresScale
+                    ? ['required', 'integer', Rule::in($scaleValues)]
+                    : ['nullable', 'integer', Rule::in($scaleValues)];
+                $messages["scaleValues.{$key}.required"] = $isWeightToleranceChecklist
+                    ? ($this->standardWeightForChecklist($checklist) === null
+                        ? 'Berat standar sistem dari QR/API tidak tersedia.'
+                        : (blank($this->checklistValues[$key] ?? null)
+                            ? 'Berat aktual wajib diisi.'
+                            : 'Selisih berat tidak termasuk rentang toleransi master.'))
+                    : "{$checklist->checklist_name} wajib dipilih.";
+                $messages["scaleValues.{$key}.in"] = "Skala {$checklist->checklist_name} tidak valid.";
+            }
+            $rules[$noteField] = ['nullable', 'string', 'max:1000'];
+
+            if ($isWeightToleranceChecklist) {
+                if (($this->checklistValues[$key] ?? null) === '') {
+                    $this->checklistValues[$key] = null;
+                }
+
+                $rules[$field] = $checklist->is_required
+                    ? ['required', 'numeric', 'gt:0', 'max:999999999.999', 'decimal:0,3']
+                    : ['nullable', 'numeric', 'gt:0', 'max:999999999.999', 'decimal:0,3'];
+                $messages["{$field}.required"] = 'Berat aktual wajib diisi.';
+                $messages["{$field}.numeric"] = 'Berat aktual harus berupa angka.';
+                $messages["{$field}.gt"] = 'Berat aktual harus lebih besar dari nol.';
+                $messages["{$field}.decimal"] = 'Berat aktual maksimal menggunakan tiga angka desimal.';
+
+                continue;
+            }
 
             if ($isWeightChecklist) {
                 if (($this->checklistValues[$key] ?? null) === '') {
@@ -831,6 +1155,10 @@ class InspectBuyback extends Page
                 $messages["{$field}.gt"] = 'Berat emas harus lebih besar dari nol.';
                 $messages["{$field}.decimal"] = 'Berat emas maksimal menggunakan tiga angka desimal.';
 
+                continue;
+            }
+
+            if ($checklist->isGoldWeightChecklist() && $this->usesCustomScales()) {
                 continue;
             }
 
@@ -851,6 +1179,10 @@ class InspectBuyback extends Page
             }
 
             if ($checklist->input_type === 'select') {
+                if ($this->usesCustomScales()) {
+                    continue;
+                }
+
                 $allowedOptions = collect($checklist->response_options ?? [])
                     ->pluck('label')
                     ->all();
@@ -886,10 +1218,25 @@ class InspectBuyback extends Page
 
         $checklistValues = $validated['checklistValues'];
         $recommendationScore = $this->recommendationScore();
+        if ($this->usesCustomScales() && ! $this->hasCompleteWeightConfiguration()) {
+            $message = 'Bobot item QC aktif harus berjumlah tepat 100% sebelum hasil dapat disimpan.';
+
+            if ($decision !== null) {
+                throw ValidationException::withMessages(['checklistValues' => $message]);
+            }
+
+            $this->addError('checklistValues', $message);
+
+            return null;
+        }
+
         if ($decision === null) {
+            $recommendation = $this->recommendationForScore($recommendationScore);
+
             return [
                 'recommendationScore' => $recommendationScore,
-                'recommendationText' => $this->recommendationForScore($recommendationScore)?->recommendation_text,
+                'recommendationLabel' => $recommendation?->labelForHistory(),
+                'recommendationText' => $recommendation?->recommendation_text,
             ];
         }
 
@@ -952,6 +1299,18 @@ class InspectBuyback extends Page
                     'recommendation_score' => $recommendationScore,
                     'recommendation_id' => $recommendation?->getKey(),
                     'recommendation_text_snapshot' => $recommendation?->recommendation_text ?? '',
+                    'recommendation_snapshot' => $recommendation === null ? null : [
+                        'recommendation_id' => (int) $recommendation->getKey(),
+                        'minimum_score' => (string) $recommendation->minimum_score,
+                        'maximum_score' => (string) $recommendation->maximum_score,
+                        'recommendation_label' => $recommendation->recommendation_label
+                            ?: $recommendation->recommendation_text,
+                        'recommendation_text' => $recommendation->recommendation_text,
+                        'color' => $recommendation->color ?: 'gray',
+                    ],
+                    'qc_notes' => filled($validated['qcNotes'] ?? null)
+                        ? trim($validated['qcNotes'])
+                        : null,
                     'rejection_reason' => null,
                     'inspected_at' => now(),
                 ],
@@ -960,19 +1319,46 @@ class InspectBuyback extends Page
             foreach ($checklists as $checklist) {
                 $value = $checklistValues[$checklist->getKey()] ?? null;
                 $isCheckbox = $checklist->input_type === 'checkbox';
-                $isWeightChecklist = $checklist->input_type === 'number'
-                    && mb_strtolower(trim($checklist->checklist_name)) === 'berat emas';
+                $isWeightChecklist = $checklist->isGoldWeightChecklist();
+                $isWeightToleranceChecklist = $this->usesWeightToleranceMeasurement($checklist);
                 $selectedOption = $checklist->input_type === 'select'
                     ? $this->selectedResponseOption($checklist)
                     : null;
+                $selectedScaleOption = $this->usesCustomScales()
+                    ? $this->selectedScaleOption($checklist)
+                    : null;
                 $weightPercentage = $this->weightPercentageFor($checklist, $selectedOption);
+                $itemScore = $selectedScaleOption === null || $weightPercentage === null
+                    ? null
+                    : $weightPercentage * (float) $selectedScaleOption['percentage'] / 100;
+                $standardWeight = $isWeightToleranceChecklist
+                    ? $this->standardWeightForChecklist($checklist)
+                    : null;
+                $weightDifference = $isWeightToleranceChecklist
+                    ? $this->weightDifferenceForChecklist($checklist, $value)
+                    : null;
 
                 $inspection->details()->updateOrCreate(
                     ['checklist_id' => $checklist->getKey()],
                     [
                         'checklist_name_snapshot' => $checklist->checklist_name,
                         'weight_percentage_snapshot' => $weightPercentage,
-                        'result' => $checklist->input_type === 'select'
+                        'standard_weight_snapshot' => $standardWeight === null
+                            ? null
+                            : number_format($standardWeight, 3, '.', ''),
+                        'weight_difference_snapshot' => $weightDifference === null
+                            ? null
+                            : number_format($weightDifference, 3, '.', ''),
+                        'tolerance_minimum_snapshot' => $selectedScaleOption['minimum_difference'] ?? null,
+                        'tolerance_maximum_snapshot' => $selectedScaleOption['maximum_difference'] ?? null,
+                        'scale_options_snapshot' => $this->scaleOptionsForChecklist($checklist),
+                        'scale_value_snapshot' => $selectedScaleOption['value'] ?? null,
+                        'scale_percentage_snapshot' => $selectedScaleOption['percentage'] ?? null,
+                        'score_snapshot' => $itemScore === null ? null : number_format($itemScore, 4, '.', ''),
+                        'condition_description_snapshot' => $selectedScaleOption['description'] ?? null,
+                        'result' => $selectedScaleOption !== null
+                            ? $selectedScaleOption['result']
+                            : ($checklist->input_type === 'select'
                             ? ($selectedOption['result'] ?? 'skipped')
                             : ($isCheckbox
                             ? ($this->isBullionProtectChecklist($checklist)
@@ -988,10 +1374,22 @@ class InspectBuyback extends Page
                                     : ($item->weight_snapshot === null ? 'measured' : 'pass'))
                                 : ($value === null
                                 ? 'skipped'
-                                : 'measured'))),
-                        'manual_value' => $isCheckbox || $checklist->input_type === 'select' ? null : $value,
-                        'response_value' => $checklist->input_type === 'select' ? $value : null,
-                        'notes' => $checklist->input_type === 'select'
+                                : 'measured')))),
+                        'manual_value' => $isWeightToleranceChecklist
+                            ? $value
+                            : ($isCheckbox
+                            || $checklist->input_type === 'select'
+                            || ($isWeightChecklist && $selectedScaleOption !== null)
+                            ? null
+                            : $value),
+                        'response_value' => $selectedScaleOption !== null
+                            ? $selectedScaleOption['description']
+                            : ($checklist->input_type === 'select' ? $value : null),
+                        'notes' => $selectedScaleOption !== null
+                            ? (filled($validated['checklistNotes'][$checklist->getKey()] ?? null)
+                                ? trim($validated['checklistNotes'][$checklist->getKey()])
+                                : null)
+                            : ($checklist->input_type === 'select'
                             ? ($selectedOption !== null
                                 && $selectedOption['result'] === 'fail'
                                 && ($selectedOption['requires_note'] ?? false)
@@ -1010,7 +1408,7 @@ class InspectBuyback extends Page
                                     ? null
                                     : (filled($validated['checklistNotes'][$checklist->getKey()] ?? null)
                                         ? trim($validated['checklistNotes'][$checklist->getKey()])
-                                        : null)))),
+                                        : null))))),
                     ],
                 );
             }
@@ -1070,14 +1468,18 @@ class InspectBuyback extends Page
                 $checklist->getKey() => '',
             ])
             ->all();
+        $this->scaleValues = $this->checklists
+            ->mapWithKeys(fn (InspectionChecklist $checklist): array => [
+                $checklist->getKey() => '',
+            ])
+            ->all();
         $this->checklistNotes = $this->checklists
             ->mapWithKeys(fn (InspectionChecklist $checklist): array => [
                 $checklist->getKey() => '',
             ])
             ->all();
         $this->weightConditions = $this->checklists
-            ->filter(fn (InspectionChecklist $checklist): bool => $checklist->input_type === 'number'
-                && mb_strtolower(trim($checklist->checklist_name)) === 'berat emas')
+            ->filter(fn (InspectionChecklist $checklist): bool => $checklist->isGoldWeightChecklist())
             ->mapWithKeys(fn (InspectionChecklist $checklist): array => [
                 $checklist->getKey() => 'matching',
             ])
@@ -1095,19 +1497,40 @@ class InspectBuyback extends Page
         $inspection = $this->inspection;
 
         if (! $inspection) {
+            $this->qcNotes = '';
+
             return;
         }
 
+        $this->qcNotes = (string) ($inspection->qc_notes ?? '');
         $detailsById = $inspection->details->keyBy('checklist_id');
 
         foreach ($this->checklists as $checklist) {
             $detail = $detailsById->get($checklist->getKey());
-            $isWeightChecklist = $checklist->input_type === 'number'
-                && mb_strtolower(trim($checklist->checklist_name)) === 'berat emas';
+            $isWeightChecklist = $checklist->isGoldWeightChecklist();
 
-            if ($checklist->input_type === 'select') {
+            $scaleOptions = $this->scaleOptionsForChecklist($checklist);
+            $savedScaleValue = $detail?->scale_value_snapshot;
+            if ($savedScaleValue === null && filled($detail?->response_value)) {
+                $savedScaleValue = collect($scaleOptions)
+                    ->first(fn (array $option): bool => $option['description'] === $detail->response_value)['value'] ?? null;
+            }
+
+            if ($this->usesWeightToleranceMeasurement($checklist)) {
+                $manualValue = $detail?->manual_value;
+                $this->checklistValues[$checklist->getKey()] = is_numeric($manualValue)
+                    ? rtrim(rtrim(number_format((float) $manualValue, 3, '.', ''), '0'), '.')
+                    : '';
+                $matchedOption = $this->weightToleranceOptionForActual(
+                    $checklist,
+                    $this->checklistValues[$checklist->getKey()],
+                );
+                $this->scaleValues[$checklist->getKey()] = $matchedOption['value'] ?? '';
+            } elseif ($checklist->input_type === 'select') {
+                $this->scaleValues[$checklist->getKey()] = $savedScaleValue ?? '';
                 $this->checklistValues[$checklist->getKey()] = (string) ($detail?->response_value ?? '');
             } elseif ($checklist->input_type === 'checkbox') {
+                $this->scaleValues[$checklist->getKey()] = $savedScaleValue ?? '';
                 $this->checklistValues[$checklist->getKey()] = $this->isBullionProtectChecklist($checklist)
                     ? match ($detail?->result) {
                         'pass' => 'present',
@@ -1117,18 +1540,20 @@ class InspectBuyback extends Page
                     }
                 : ($detail === null ? '' : $detail->result === 'pass');
             } else {
+                $this->scaleValues[$checklist->getKey()] = $savedScaleValue ?? '';
                 $manualValue = $detail?->manual_value;
                 $this->checklistValues[$checklist->getKey()] = $isWeightChecklist && is_numeric($manualValue)
                     ? rtrim(rtrim(number_format((float) $manualValue, 3, '.', ''), '0'), '.')
                     : (string) ($manualValue ?? '');
 
-                if ($isWeightChecklist) {
-                    $this->weightConditions[$checklist->getKey()] = match ($detail?->result) {
-                        'pass', 'measured' => 'matching',
-                        'fail' => 'not_matching',
-                        default => '',
-                    };
-                }
+            }
+
+            if ($isWeightChecklist) {
+                $this->weightConditions[$checklist->getKey()] = match ($detail?->result) {
+                    'pass', 'measured' => 'matching',
+                    'fail' => 'not_matching',
+                    default => '',
+                };
             }
 
             $this->checklistNotes[$checklist->getKey()] = (
@@ -1150,14 +1575,18 @@ class InspectBuyback extends Page
                 $checklist->getKey() => '',
             ])
             ->all();
+        $this->scaleValues = $this->checklists
+            ->mapWithKeys(fn (InspectionChecklist $checklist): array => [
+                $checklist->getKey() => '',
+            ])
+            ->all();
         $this->checklistNotes = $this->checklists
             ->mapWithKeys(fn (InspectionChecklist $checklist): array => [
                 $checklist->getKey() => '',
             ])
             ->all();
         $this->weightConditions = $this->checklists
-            ->filter(fn (InspectionChecklist $checklist): bool => $checklist->input_type === 'number'
-                && mb_strtolower(trim($checklist->checklist_name)) === 'berat emas')
+            ->filter(fn (InspectionChecklist $checklist): bool => $checklist->isGoldWeightChecklist())
             ->mapWithKeys(fn (InspectionChecklist $checklist): array => [
                 $checklist->getKey() => 'matching',
             ])
@@ -1165,6 +1594,9 @@ class InspectBuyback extends Page
         $this->manualEmaCode = '';
         $this->emaCodeMismatch = false;
         $this->emaCodeMismatchReason = '';
+        $this->qcNotes = '';
+        $this->showScaleDetails = true;
+        $this->activeScaleChecklistId = $this->checklists->first()?->getKey();
     }
 
     private function isBullionProtectChecklist(InspectionChecklist $checklist): bool
@@ -1175,9 +1607,53 @@ class InspectBuyback extends Page
 
     private function weightPercentageFor(InspectionChecklist $checklist, ?array $option = null): ?float
     {
-        $weightPercentage = $option['weight_percentage'] ?? $checklist->weight_percentage;
+        return $this->scoringWeightsByChecklist()[$checklist->getKey()] ?? null;
+    }
 
-        return is_numeric($weightPercentage) ? (float) $weightPercentage : null;
+    private function usesCustomScales(): bool
+    {
+        return $this->checklists->isNotEmpty();
+    }
+
+    public function usesCustomScalesForUi(): bool
+    {
+        return $this->usesCustomScales();
+    }
+
+    private function synchronizeChecklistFromScale(InspectionChecklist $checklist): void
+    {
+        $key = (int) $checklist->getKey();
+
+        if ($this->usesWeightToleranceMeasurement($checklist)) {
+            $option = $this->weightToleranceOptionForActual(
+                $checklist,
+                $this->checklistValues[$key] ?? null,
+            );
+            $this->scaleValues[$key] = $option['value'] ?? '';
+
+            return;
+        }
+
+        $option = $this->selectedScaleOption($checklist);
+
+        if ($checklist->input_type === 'select') {
+            $this->checklistValues[$key] = $option['description'] ?? '';
+        } elseif (
+            $checklist->input_type === 'number'
+            && mb_strtolower(trim($checklist->checklist_name)) === 'berat emas'
+        ) {
+            $this->weightConditions[$key] = match ($option['result'] ?? null) {
+                'pass' => 'matching',
+                'fail' => 'not_matching',
+                default => '',
+            };
+        } elseif ($checklist->input_type === 'checkbox') {
+            $this->checklistValues[$key] = match ($option['result'] ?? null) {
+                'pass' => $this->isBullionProtectChecklist($checklist) ? 'present' : true,
+                'fail' => $this->isBullionProtectChecklist($checklist) ? 'missing' : false,
+                default => '',
+            };
+        }
     }
 
     private function recommendationForScore(?float $score): ?InspectionRecommendation
@@ -1215,7 +1691,125 @@ class InspectBuyback extends Page
         $checklist = $this->checklistsForGoldType($goldTypeId)
             ->first(fn (InspectionChecklist $checklist): bool => mb_strtolower(trim($checklist->checklist_name)) === 'kode ema');
 
-        return $checklist === null ? null : $this->weightPercentageFor($checklist);
+        return $checklist === null
+            ? null
+            : ($this->scoringWeightsByChecklist()[$checklist->getKey()] ?? null);
+    }
+
+    /**
+     * @return array<int, float>
+     */
+    private function scoringWeightsByChecklist(): array
+    {
+        $goldTypeId = $this->creatingKilobarItem
+            ? $this->kilobarTypeId
+            : $this->item->gold_type_id;
+        $checklists = $this->checklistsForGoldType($goldTypeId);
+        $weights = [];
+        $legacyWeights = [];
+        $configuredHundredths = 0;
+
+        foreach ($checklists as $checklist) {
+            if (
+                $checklist->hasWeightToleranceOptions()
+                || (is_array($checklist->scale_options) && $checklist->scale_options !== [])
+            ) {
+                if (is_numeric($checklist->weight_percentage)) {
+                    $weight = max(0, (float) $checklist->weight_percentage);
+                    $weights[$checklist->getKey()] = $weight;
+                    $configuredHundredths += (int) round($weight * 100);
+                } else {
+                    $legacyWeight = $checklist->hasWeightToleranceOptions()
+                        ? $this->legacyScoringWeight($checklist)
+                        : 1.0;
+                    $legacyWeights[$checklist->getKey()] = $legacyWeight > 0 ? $legacyWeight : 1.0;
+                }
+
+                continue;
+            }
+
+            $legacyWeights[$checklist->getKey()] = $this->legacyScoringWeight($checklist);
+        }
+
+        if ($configuredHundredths > 10000) {
+            return [];
+        }
+
+        $legacyTotal = array_sum($legacyWeights);
+        $remainingHundredths = 10000 - $configuredHundredths;
+
+        if ($legacyTotal <= 0 && $configuredHundredths === 0) {
+            $legacyWeights = array_fill_keys(array_keys($legacyWeights), 1.0);
+            $legacyTotal = array_sum($legacyWeights);
+        }
+
+        if ($legacyTotal <= 0 || $remainingHundredths <= 0) {
+            return array_filter($weights, fn (float $weight): bool => $weight > 0);
+        }
+
+        $allocatedHundredths = 0;
+        $legacyEntries = array_filter($legacyWeights, fn (float $weight): bool => $weight > 0);
+        $lastChecklistId = array_key_last($legacyEntries);
+
+        foreach ($legacyEntries as $checklistId => $legacyWeight) {
+            $allocated = $checklistId === $lastChecklistId
+                ? $remainingHundredths - $allocatedHundredths
+                : (int) round($remainingHundredths * $legacyWeight / $legacyTotal);
+            $weights[$checklistId] = $allocated / 100;
+            $allocatedHundredths += $allocated;
+        }
+
+        return array_filter($weights, fn (float $weight): bool => $weight > 0);
+    }
+
+    private function legacyScoringWeight(InspectionChecklist $checklist): float
+    {
+        $responseOptions = $checklist->response_options ?? [];
+
+        if ($checklist->input_type === 'select' && $responseOptions !== []) {
+            $passingWeights = collect($responseOptions)
+                ->filter(fn (array $option): bool => ($option['result'] ?? null) === 'pass')
+                ->pluck('weight_percentage')
+                ->filter(fn (mixed $weight): bool => is_numeric($weight));
+            $optionWeights = $passingWeights->isNotEmpty()
+                ? $passingWeights
+                : collect($responseOptions)
+                    ->pluck('weight_percentage')
+                    ->filter(fn (mixed $weight): bool => is_numeric($weight));
+
+            return max(0, (float) ($optionWeights->max() ?? 0));
+        }
+
+        return is_numeric($checklist->weight_percentage)
+            ? max(0, (float) $checklist->weight_percentage)
+            : 0.0;
+    }
+
+    /**
+     * @param  list<array{value: int, percentage: float, description: string, result: string, requires_note: bool, note_label: ?string}>  $options
+     * @return array{value: int, percentage: float, description: string, result: string, requires_note: bool, note_label: ?string}|null
+     */
+    private function scaleOptionForChecklistValue(InspectionChecklist $checklist, mixed $value, array $options): ?array
+    {
+        if ($this->isBullionProtectChecklist($checklist)) {
+            $needle = match ($value) {
+                'present' => 'baik',
+                'damaged' => 'rusak',
+                'missing' => 'tidak ada',
+                default => null,
+            };
+
+            return $needle === null
+                ? null
+                : collect($options)->first(fn (array $option): bool => str_contains(
+                    mb_strtolower($option['description']),
+                    $needle,
+                ));
+        }
+
+        $result = in_array($value, [true, 1, '1'], true) ? 'pass' : 'fail';
+
+        return collect($options)->first(fn (array $option): bool => $option['result'] === $result);
     }
 
     /**

@@ -45,9 +45,24 @@ class ManualInspectionChecklistPage extends Page
     public ?string $weightPercentage = null;
 
     /**
+     * @var list<array{value: int|string, percentage: string|int|float, description: string, result: string, requires_note: bool, note_label: string|null, minimum_difference?: string|int|float, maximum_difference?: string|int|float}>
+     */
+    public array $scaleOptions = [];
+
+    /**
+     * @var list<array{value: int|string, percentage: string|int|float, description: string, result: string, requires_note: bool, note_label: string|null, minimum_difference?: string|int|float, maximum_difference?: string|int|float}>
+     */
+    public array $initialScaleOptions = [];
+
+    /**
      * @var array<int, array{label: string, result: string, requires_note: bool, note_label: string, weight_percentage: string|int|float|null}>
      */
     public array $responseOptions = [];
+
+    /**
+     * @var array<int, array{label: string, result: string, requires_note: bool, note_label: string, weight_percentage: string|int|float|null}>
+     */
+    public array $initialResponseOptions = [];
 
     public static function canAccess(): bool
     {
@@ -119,6 +134,23 @@ class ManualInspectionChecklistPage extends Page
         $this->cancelForm();
     }
 
+    public function updatedChecklistName(): void
+    {
+        $isWeightChecklist = mb_strtolower(trim($this->checklistName)) === 'berat emas';
+        $hasWeightToleranceFields = array_key_exists(
+            'minimum_difference',
+            $this->scaleOptions[0] ?? [],
+        );
+
+        if ($isWeightChecklist && ! $hasWeightToleranceFields) {
+            $this->scaleOptions = $this->scaleOptionsForForm(InspectionChecklist::defaultWeightToleranceOptions());
+            $this->initialScaleOptions = $this->scaleOptions;
+        } elseif (! $isWeightChecklist && $hasWeightToleranceFields) {
+            $this->scaleOptions = InspectionChecklist::defaultScaleOptions();
+            $this->initialScaleOptions = $this->scaleOptions;
+        }
+    }
+
     public function startCreating(): void
     {
         abort_unless($this->canManageInspectionChecklists(), 403);
@@ -139,12 +171,16 @@ class ManualInspectionChecklistPage extends Page
         $this->resetValidation();
         $this->editingChecklistId = $checklist->getKey();
         $this->checklistName = $checklist->checklist_name;
-        $this->inputType = $checklist->input_type === 'checkbox' ? 'select' : $checklist->input_type;
+        $this->inputType = $checklist->isGoldWeightChecklist()
+            ? 'select'
+            : ($checklist->input_type === 'checkbox' ? 'select' : $checklist->input_type);
         $this->description = $checklist->description ?? '';
         $this->isRequired = (bool) $checklist->is_required;
-        $this->weightPercentage = $checklist->weight_percentage;
+        $this->weightPercentage = $checklist->weight_percentage
+            ?? $this->maximumPassingResponseWeight($checklist->response_options ?? []);
         $this->weightPercentageEnabled = $this->inputType === 'number'
-            && $checklist->weight_percentage !== null;
+            ? $checklist->weight_percentage !== null
+            : is_numeric($this->weightPercentage) && (float) $this->weightPercentage > 0;
         $this->responseOptions = $checklist->response_options ?? [];
         if ($this->inputType === 'select' && $this->responseOptions === []) {
             $this->responseOptions = array_map(
@@ -163,6 +199,14 @@ class ManualInspectionChecklistPage extends Page
                 $this->responseOptions,
             );
         }
+        $this->initialResponseOptions = $this->responseOptions;
+        $scaleOptions = $checklist->isGoldWeightChecklist()
+            ? ($checklist->hasWeightToleranceOptions()
+                ? $checklist->weight_tolerance_options
+                : InspectionChecklist::defaultWeightToleranceOptions())
+            : $checklist->scaleOptionsForScoring();
+        $this->scaleOptions = $this->scaleOptionsForForm($scaleOptions);
+        $this->initialScaleOptions = $this->scaleOptions;
         $this->formOpen = true;
     }
 
@@ -170,6 +214,7 @@ class ManualInspectionChecklistPage extends Page
     {
         if ($this->inputType === 'select' && $this->responseOptions === []) {
             $this->responseOptions = $this->defaultResponseOptions();
+            $this->initialResponseOptions = $this->responseOptions;
         }
 
         $this->weightPercentageEnabled = $this->inputType === 'number';
@@ -211,6 +256,37 @@ class ManualInspectionChecklistPage extends Page
         $this->responseOptions = array_values($this->responseOptions);
     }
 
+    public function addScaleOption(): void
+    {
+        abort_unless($this->canManageInspectionChecklists(), 403);
+        abort_if(count($this->scaleOptions) >= 10, 422);
+
+        $lastValue = collect($this->scaleOptions)
+            ->map(fn (array $option): int => (int) $option['value'])
+            ->max() ?? 0;
+        $lastScaleOption = collect($this->scaleOptions)->last() ?? [];
+        $this->scaleOptions[] = [
+            'value' => $lastValue + 1,
+            'percentage' => '0',
+            'description' => '',
+            'result' => $lastScaleOption['result'] ?? 'pass',
+            'requires_note' => (bool) ($lastScaleOption['requires_note'] ?? false),
+            'note_label' => $lastScaleOption['note_label'] ?? null,
+            'minimum_difference' => '',
+            'maximum_difference' => '',
+        ];
+    }
+
+    public function removeScaleOption(int $index): void
+    {
+        abort_unless($this->canManageInspectionChecklists(), 403);
+        abort_unless(array_key_exists($index, $this->scaleOptions), 404);
+        abort_unless(count($this->scaleOptions) > 2, 422);
+
+        unset($this->scaleOptions[$index]);
+        $this->scaleOptions = array_values($this->scaleOptions);
+    }
+
     public function cancelForm(): void
     {
         $this->resetForm();
@@ -229,14 +305,14 @@ class ManualInspectionChecklistPage extends Page
 
             return;
         }
-        $this->validate([
+        $isWeightChecklist = mb_strtolower(trim($this->checklistName)) === 'berat emas';
+        $validationRules = [
             'checklistName' => ['required', 'string', 'max:150'],
             'inputType' => ['required', 'in:number,select'],
             'description' => ['nullable', 'string', 'max:255'],
             'isRequired' => ['boolean'],
             'weightPercentageEnabled' => ['boolean'],
             'weightPercentage' => [
-                'exclude_unless:inputType,number',
                 'exclude_if:weightPercentageEnabled,false',
                 'required',
                 'numeric',
@@ -244,43 +320,59 @@ class ManualInspectionChecklistPage extends Page
                 'max:100',
                 'decimal:0,2',
             ],
-            'responseOptions' => [
-                'exclude_unless:inputType,select',
-                'required_if:inputType,select',
+            'scaleOptions' => [
                 'array',
                 'min:2',
+                'max:10',
             ],
-            'responseOptions.*.label' => [
-                'exclude_unless:inputType,select',
+            'scaleOptions.*.value' => [
                 'required',
-                'string',
+                'integer',
+                'min:1',
                 'max:100',
-                'distinct:ignore_case',
+                'distinct',
             ],
-            'responseOptions.*.result' => [
-                'exclude_unless:inputType,select',
-                'required',
-                'in:pass,fail',
-            ],
-            'responseOptions.*.requires_note' => [
-                'exclude_unless:inputType,select',
-                'boolean',
-            ],
-            'responseOptions.*.note_label' => [
-                'exclude_unless:inputType,select',
-                'nullable',
-                'string',
-                'max:100',
-            ],
-            'responseOptions.*.weight_percentage' => [
-                'exclude_unless:inputType,select',
+            'scaleOptions.*.percentage' => [
                 'required',
                 'numeric',
                 'min:0',
                 'max:100',
                 'decimal:0,2',
             ],
-        ], [
+            'scaleOptions.*.description' => [
+                'required',
+                'string',
+                'max:255',
+            ],
+            'scaleOptions.*.result' => [
+                'required',
+                'in:pass,fail',
+            ],
+            'scaleOptions.*.requires_note' => ['boolean'],
+            'scaleOptions.*.note_label' => [
+                'nullable',
+                'string',
+                'max:100',
+            ],
+        ];
+        if ($isWeightChecklist) {
+            $validationRules['scaleOptions.*.minimum_difference'] = [
+                'required',
+                'numeric',
+                'min:0',
+                'max:999999999.999',
+                'decimal:0,3',
+            ];
+            $validationRules['scaleOptions.*.maximum_difference'] = [
+                'required',
+                'numeric',
+                'min:0',
+                'max:999999999.999',
+                'decimal:0,3',
+            ];
+        }
+
+        $this->validate($validationRules, [
             'checklistName.required' => 'Nama pemeriksaan wajib diisi.',
             'checklistName.max' => 'Nama pemeriksaan maksimal 150 karakter.',
             'inputType.in' => 'Pilih jenis jawaban yang tersedia.',
@@ -289,34 +381,101 @@ class ManualInspectionChecklistPage extends Page
             'weightPercentage.min' => 'Bobot tidak boleh kurang dari 0%.',
             'weightPercentage.max' => 'Bobot maksimal 100%.',
             'weightPercentage.decimal' => 'Bobot maksimal menggunakan dua angka desimal.',
-            'responseOptions.*.weight_percentage.required' => 'Persentase setiap pilihan wajib diisi.',
-            'responseOptions.*.weight_percentage.numeric' => 'Persentase harus berupa angka.',
-            'responseOptions.*.weight_percentage.min' => 'Persentase tidak boleh kurang dari 0%.',
-            'responseOptions.*.weight_percentage.max' => 'Persentase maksimal 100%.',
-            'responseOptions.*.weight_percentage.decimal' => 'Persentase maksimal menggunakan dua angka desimal.',
-            'responseOptions.min' => 'Pilihan jawaban minimal harus memiliki dua opsi.',
-            'responseOptions.*.label.required' => 'Nama pilihan jawaban wajib diisi.',
-            'responseOptions.*.label.max' => 'Nama pilihan jawaban maksimal 100 karakter.',
-            'responseOptions.*.label.distinct' => 'Nama pilihan jawaban tidak boleh duplikat.',
-            'responseOptions.*.result.in' => 'Tentukan hasil setiap pilihan.',
-            'responseOptions.*.note_label.max' => 'Label alasan maksimal 100 karakter.',
+            'scaleOptions.min' => 'Skala penilaian harus memiliki minimal dua level.',
+            'scaleOptions.max' => 'Skala penilaian maksimal sepuluh level.',
+            'scaleOptions.*.percentage.required' => 'Persentase setiap level wajib diisi.',
+            'scaleOptions.*.percentage.numeric' => 'Persentase level harus berupa angka.',
+            'scaleOptions.*.percentage.min' => 'Persentase level tidak boleh kurang dari 0%.',
+            'scaleOptions.*.percentage.max' => 'Persentase level maksimal 100%.',
+            'scaleOptions.*.description.required' => 'Deskripsi kondisi setiap level wajib diisi.',
+        ]);
+
+        $usesLegacyResponseOptions = ! $isWeightChecklist
+            && $this->inputType === 'select'
+            && $this->responseOptions !== $this->initialResponseOptions
+            && $this->scaleOptions === $this->initialScaleOptions;
+
+        if ($usesLegacyResponseOptions) {
+            $this->validate([
+                'responseOptions' => ['required', 'array', 'min:2'],
+                'responseOptions.*.label' => ['required', 'string', 'max:100', 'distinct:ignore_case'],
+                'responseOptions.*.result' => ['required', 'in:pass,fail'],
+                'responseOptions.*.requires_note' => ['boolean'],
+                'responseOptions.*.note_label' => ['nullable', 'string', 'max:100'],
+                'responseOptions.*.weight_percentage' => ['required', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
+            ], [
+                'responseOptions.*.weight_percentage.required' => 'Persentase setiap pilihan wajib diisi.',
+                'responseOptions.*.weight_percentage.numeric' => 'Persentase harus berupa angka.',
+                'responseOptions.*.weight_percentage.min' => 'Persentase tidak boleh kurang dari 0%.',
+                'responseOptions.*.weight_percentage.max' => 'Persentase maksimal 100%.',
+                'responseOptions.*.weight_percentage.decimal' => 'Persentase maksimal menggunakan dua angka desimal.',
+                'responseOptions.min' => 'Pilihan jawaban minimal harus memiliki dua opsi.',
+            ]);
+
+            $temporaryChecklist = new InspectionChecklist;
+            $temporaryChecklist->input_type = 'select';
+            $temporaryChecklist->response_options = $this->responseOptions;
+            $this->scaleOptions = $temporaryChecklist->scaleOptionsForScoring();
+            $this->weightPercentage = $this->maximumPassingResponseWeight($this->responseOptions);
+            $this->weightPercentageEnabled = is_numeric($this->weightPercentage)
+                && (float) $this->weightPercentage > 0;
+        }
+
+        $this->validate([
+            'weightPercentage' => [
+                'exclude_if:weightPercentageEnabled,false',
+                'required',
+                'numeric',
+                'min:0',
+                'max:100',
+                'decimal:0,2',
+            ],
+            'scaleOptions' => ['required', 'array', 'min:2', 'max:10'],
+            'scaleOptions.*.percentage' => ['required', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
         ]);
 
         $hasMissingReasonLabel = false;
-        foreach ($this->responseOptions as $index => $option) {
+        foreach ($this->scaleOptions as $index => $option) {
             if (
-                $this->inputType === 'select'
-                && ($option['result'] ?? null) === 'fail'
+                ($option['result'] ?? null) === 'fail'
                 && (bool) ($option['requires_note'] ?? false)
                 && blank($option['note_label'] ?? null)
             ) {
-                $this->addError("responseOptions.{$index}.note_label", 'Label alasan wajib diisi untuk pilihan ini.');
+                $this->addError("scaleOptions.{$index}.note_label", 'Label alasan wajib diisi untuk level ini.');
                 $hasMissingReasonLabel = true;
             }
         }
 
         if ($hasMissingReasonLabel) {
             return;
+        }
+
+        if ($isWeightChecklist) {
+            $orderedRanges = collect($this->scaleOptions)
+                ->sortBy(fn (array $option): int => (int) round((float) $option['minimum_difference'] * 1000));
+            $previousMaximum = null;
+            $hasInvalidRanges = false;
+
+            foreach ($orderedRanges as $index => $option) {
+                $minimumDifference = (int) round((float) $option['minimum_difference'] * 1000);
+                $maximumDifference = (int) round((float) $option['maximum_difference'] * 1000);
+
+                if ($minimumDifference > $maximumDifference) {
+                    $this->addError("scaleOptions.{$index}.maximum_difference", 'Selisih maksimum harus sama atau lebih besar dari minimum.');
+                    $hasInvalidRanges = true;
+                }
+
+                if ($previousMaximum !== null && $minimumDifference <= $previousMaximum) {
+                    $this->addError("scaleOptionsRangeOverlap.{$index}", 'Rentang selisih antar-level tidak boleh tumpang tindih.');
+                    $hasInvalidRanges = true;
+                }
+
+                $previousMaximum = $maximumDifference;
+            }
+
+            if ($hasInvalidRanges) {
+                return;
+            }
         }
 
         $normalizedName = mb_strtolower(trim($this->checklistName));
@@ -335,7 +494,7 @@ class ManualInspectionChecklistPage extends Page
             return;
         }
 
-        DB::transaction(function () use ($goldTypeId): void {
+        DB::transaction(function () use ($goldTypeId, $usesLegacyResponseOptions, $isWeightChecklist): void {
             $checklist = $this->editingChecklistId === null
                 ? new InspectionChecklist
                 : InspectionChecklist::query()
@@ -343,17 +502,18 @@ class ManualInspectionChecklistPage extends Page
                     ->findOrFail($this->editingChecklistId);
             $status = $checklist->exists ? $checklist->status : 'active';
 
-            $checklist->fill([
+            $attributes = [
                 'gold_type_id' => $goldTypeId,
                 'checklist_name' => trim($this->checklistName),
                 'description' => trim($this->description) !== '' ? trim($this->description) : null,
-                'input_type' => $this->inputType,
-                'weight_percentage' => $this->inputType === 'number'
-                    && $this->weightPercentageEnabled
+                'input_type' => $isWeightChecklist ? 'select' : $this->inputType,
+                'weight_percentage' => $this->weightPercentageEnabled
                     && filled($this->weightPercentage)
                     ? number_format((float) $this->weightPercentage, 2, '.', '')
                     : null,
-                'response_options' => $this->inputType === 'select'
+                'response_options' => $isWeightChecklist
+                    ? $checklist->response_options
+                    : ($this->inputType === 'select' && $usesLegacyResponseOptions
                     ? array_map(
                         fn (array $option): array => [
                             'label' => trim($option['label']),
@@ -368,7 +528,9 @@ class ManualInspectionChecklistPage extends Page
                         ],
                         $this->responseOptions,
                     )
-                    : null,
+                    : ($this->inputType === 'select'
+                        ? $this->responseOptionsFromScaleOptions()
+                        : null)),
                 'is_required' => $this->isRequired,
                 'display_order' => $checklist->exists
                     ? $checklist->display_order
@@ -376,7 +538,47 @@ class ManualInspectionChecklistPage extends Page
                         ->where('gold_type_id', $goldTypeId)
                         ->max('display_order')) + 1,
                 'status' => $status,
-            ]);
+            ];
+
+            if ($isWeightChecklist) {
+                $attributes['weight_tolerance_options'] = array_map(
+                    function (array $option): array {
+                        $percentage = (float) $option['percentage'];
+                        $result = $percentage > 0 ? 'pass' : 'fail';
+
+                        return [
+                            'value' => (int) $option['value'],
+                            'percentage' => number_format($percentage, 2, '.', ''),
+                            'description' => trim($option['description']),
+                            'minimum_difference' => number_format((float) $option['minimum_difference'], 3, '.', ''),
+                            'maximum_difference' => number_format((float) $option['maximum_difference'], 3, '.', ''),
+                            'result' => $result,
+                            'requires_note' => false,
+                            'note_label' => null,
+                        ];
+                    },
+                    $this->scaleOptions,
+                );
+            } else {
+                $attributes['scale_options'] = array_map(
+                    fn (array $option): array => [
+                        'value' => (int) $option['value'],
+                        'percentage' => number_format((float) $option['percentage'], 2, '.', ''),
+                        'description' => trim($option['description']),
+                        'result' => $option['result'],
+                        'requires_note' => $option['result'] === 'fail'
+                            && (bool) ($option['requires_note'] ?? false),
+                        'note_label' => $option['result'] === 'fail'
+                            && (bool) ($option['requires_note'] ?? false)
+                                ? trim((string) ($option['note_label'] ?? ''))
+                                : null,
+                    ],
+                    $this->scaleOptions,
+                );
+                $attributes['weight_tolerance_options'] = null;
+            }
+
+            $checklist->fill($attributes);
             $checklist->save();
         });
 
@@ -502,7 +704,71 @@ class ManualInspectionChecklistPage extends Page
         $this->weightPercentageEnabled = false;
         $this->weightPercentage = '0';
         $this->responseOptions = $this->defaultResponseOptions();
+        $this->initialResponseOptions = $this->responseOptions;
+        $this->scaleOptions = InspectionChecklist::defaultScaleOptions();
+        $this->initialScaleOptions = $this->scaleOptions;
         $this->formOpen = false;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $options
+     * @return list<array<string, mixed>>
+     */
+    private function scaleOptionsForForm(array $options): array
+    {
+        return array_map(
+            fn (array $option): array => [
+                ...$option,
+                'minimum_difference' => is_numeric($option['minimum_difference'] ?? null)
+                    ? rtrim(rtrim(number_format((float) $option['minimum_difference'], 3, '.', ''), '0'), '.')
+                    : '',
+                'maximum_difference' => is_numeric($option['maximum_difference'] ?? null)
+                    ? rtrim(rtrim(number_format((float) $option['maximum_difference'], 3, '.', ''), '0'), '.')
+                    : '',
+            ],
+            $options,
+        );
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $options
+     */
+    private function maximumPassingResponseWeight(array $options): ?string
+    {
+        $weight = collect($options)
+            ->filter(fn (array $option): bool => ($option['result'] ?? null) === 'pass')
+            ->map(fn (array $option): float => (float) ($option['weight_percentage'] ?? 0))
+            ->max();
+
+        return is_numeric($weight) && $weight > 0
+            ? number_format((float) $weight, 2, '.', '')
+            : null;
+    }
+
+    /**
+     * @return list<array{label: string, result: string, requires_note: bool, note_label: ?string, weight_percentage: string}>
+     */
+    private function responseOptionsFromScaleOptions(): array
+    {
+        $itemWeight = $this->weightPercentageEnabled ? (float) $this->weightPercentage : 0;
+
+        return array_map(
+            fn (array $option): array => [
+                'label' => trim($option['description']),
+                'result' => $option['result'],
+                'requires_note' => $option['result'] === 'fail' && (bool) ($option['requires_note'] ?? false),
+                'note_label' => $option['result'] === 'fail' && (bool) ($option['requires_note'] ?? false)
+                    ? trim((string) ($option['note_label'] ?? ''))
+                    : null,
+                'weight_percentage' => number_format(
+                    $itemWeight * (float) $option['percentage'] / 100,
+                    2,
+                    '.',
+                    '',
+                ),
+            ],
+            $this->scaleOptions,
+        );
     }
 
     /**
