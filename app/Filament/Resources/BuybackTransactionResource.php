@@ -457,7 +457,20 @@ class BuybackTransactionResource extends Resource
             return null;
         }
 
-        if ($user?->can('buyback.complete') && $record->canProceedToCompletion()) {
+        $canProceedToCompletion = $record->canProceedToCompletion();
+
+        if (
+            $canProceedToCompletion
+            && in_array($record->transaction_status, ['in_progress', 'in_inspection'], true)
+            && $user?->can('buyback.inspect')
+        ) {
+            return InspectBuyback::getUrl([
+                'transaction' => $record->getKey(),
+                'item' => $record->items()->orderBy('item_id')->value('item_id'),
+            ]);
+        }
+
+        if ($user?->can('buyback.complete') && $canProceedToCompletion) {
             return CompleteBuyback::getUrl([
                 'transaction' => $record->getKey(),
             ]);

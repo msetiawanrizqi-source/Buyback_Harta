@@ -1340,7 +1340,7 @@ class FilamentDashboardTest extends TestCase
         $this->assertDatabaseMissing('buyback_transactions', ['transaction_id' => $transactionId]);
     }
 
-    public function test_transaction_list_offers_continue_for_uninspected_items_before_view_and_delete(): void
+    public function test_transaction_list_keeps_in_progress_transactions_on_inspection_until_completion_is_explicit(): void
     {
         [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
         app(GoldTypeSeeder::class)->run();
@@ -1378,9 +1378,25 @@ class FilamentDashboardTest extends TestCase
         DB::table('buyback_items')
             ->where('item_id', $itemId)
             ->update(['item_status' => 'approved']);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['transaction_status' => 'in_progress']);
 
-        Livewire::test(ListBuybackTransactions::class)
+        $page = Livewire::test(ListBuybackTransactions::class);
+        $page
             ->assertSee('Lanjutkan')
+            ->assertSee(InspectBuyback::getUrl([
+                'transaction' => $transactionId,
+                'item' => $itemId,
+            ]))
+            ->assertDontSee(CompleteBuyback::getUrl(['transaction' => $transactionId]));
+
+        $this->get(InspectBuyback::getUrl([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ]))
+            ->assertOk()
+            ->assertSee('Lanjut ke penyelesaian')
             ->assertSee(CompleteBuyback::getUrl(['transaction' => $transactionId]));
     }
 
