@@ -201,9 +201,9 @@
                                 <td class="px-1.5 py-1.5">
                                     @if ($isWeightToleranceChecklist)
                                         <div class="space-y-2">
-                                            <div class="qc-weight-tolerance-fields">
-                                                <label class="qc-weight-tolerance-field text-[10px] font-medium text-gray-600 dark:text-gray-300">
-                                                    <span>
+                                            <div class="qc-weight-tolerance-fields grid grid-cols-2 items-start gap-2">
+                                                <label class="qc-weight-tolerance-field flex min-w-0 flex-col text-[10px] font-medium text-gray-600 dark:text-gray-300">
+                                                    <span class="block min-h-8 leading-4">
                                                         Berat Standar
                                                         @if ($systemStandardWeight === null)
                                                             <strong>*</strong> (gram)
@@ -219,7 +219,7 @@
                                                             readonly
                                                             aria-readonly="true"
                                                         >
-                                                        <span class="mt-0.5 block font-normal text-gray-500">
+                                                        <span class="mt-0.5 block min-h-8 font-normal leading-4 text-gray-500">
                                                             Sumber sistem (QR/API)
                                                         </span>
                                                     @else
@@ -235,7 +235,7 @@
                                                             required
                                                             @disabled($this->transaction->transaction_status === 'completed')
                                                         >
-                                                        <span class="mt-0.5 block font-normal text-gray-500">
+                                                        <span class="mt-0.5 block min-h-8 font-normal leading-4 text-gray-500">
                                                             Input oleh QC (berat acuan produk)
                                                         </span>
                                                         @error("standardWeightValues.{$checklistId}")
@@ -243,11 +243,11 @@
                                                         @enderror
                                                     @endif
                                                 </label>
-                                                <label class="qc-weight-tolerance-field text-[10px] font-medium text-gray-600 dark:text-gray-300">
+                                                <label class="qc-weight-tolerance-field flex min-w-0 flex-col text-[10px] font-medium text-gray-600 dark:text-gray-300">
                                                     @if ($systemStandardWeight === null)
-                                                        <span>Berat Aktual <strong>*</strong> (gram)</span>
+                                                        <span class="block min-h-8 leading-4">Berat Aktual <strong>*</strong> (gram)</span>
                                                     @else
-                                                        <span>Berat Aktual (g)</span>
+                                                        <span class="block min-h-8 leading-4">Berat Aktual (g)</span>
                                                     @endif
                                                     <input
                                                         class="mt-1 h-8 w-full rounded-md border border-gray-300 bg-white px-2 text-xs text-gray-950 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
@@ -261,7 +261,7 @@
                                                         required
                                                         @disabled($this->transaction->transaction_status === 'completed')
                                                     >
-                                                    <span class="mt-0.5 block font-normal text-gray-500">
+                                                    <span class="mt-0.5 block min-h-8 font-normal leading-4 text-gray-500">
                                                         Input oleh QC (hasil timbangan)
                                                     </span>
                                                     @error("checklistValues.{$checklistId}")
@@ -287,11 +287,17 @@
                                                         ])>
                                                             {{ $selectedScale['description'] }}
                                                         </span>
-                                                        <span class="qc-weight-tolerance-range text-gray-500 dark:text-gray-400">
-                                                            Toleransi
-                                                            {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $selectedScale['minimum_difference']) }}
-                                                            – {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $selectedScale['maximum_difference']) }} g
-                                                        </span>
+                                                        @if (isset($selectedScale['minimum_difference'], $selectedScale['maximum_difference']))
+                                                            <span class="qc-weight-tolerance-range text-gray-500 dark:text-gray-400">
+                                                                Toleransi
+                                                                {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $selectedScale['minimum_difference']) }}
+                                                                – {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $selectedScale['maximum_difference']) }} g
+                                                            </span>
+                                                        @else
+                                                            <span class="qc-weight-tolerance-range text-gray-500 dark:text-gray-400">
+                                                                Di luar rentang toleransi master
+                                                            </span>
+                                                        @endif
                                                     @elseif (filled($checklistValues[$checklistId] ?? null))
                                                         <p class="text-danger-700 dark:text-danger-300">Selisih tidak termasuk rentang toleransi master.</p>
                                                     @else

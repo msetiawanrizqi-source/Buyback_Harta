@@ -711,6 +711,13 @@ class InspectBuyback extends Page
             return null;
         }
 
+        if ($this->usesWeightToleranceMeasurement($checklist) && (string) $selectedValue === '0') {
+            return $this->weightToleranceOptionForActual(
+                $checklist,
+                $this->checklistValues[$checklist->getKey()] ?? null,
+            );
+        }
+
         return collect($this->scaleOptionsForChecklist($checklist))
             ->first(fn (array $option): bool => (string) $option['value'] === (string) $selectedValue);
     }
@@ -791,12 +798,21 @@ class InspectBuyback extends Page
 
         $differenceInThousandths = (int) round($difference * 1000);
 
-        return collect($checklist->scaleOptionsForScoring())->first(
+        $matchedOption = collect($checklist->scaleOptionsForScoring())->first(
             fn (array $option): bool => is_numeric($option['minimum_difference'] ?? null)
                 && is_numeric($option['maximum_difference'] ?? null)
                 && $differenceInThousandths >= (int) round((float) $option['minimum_difference'] * 1000)
                 && $differenceInThousandths <= (int) round((float) $option['maximum_difference'] * 1000),
         );
+
+        return $matchedOption ?? [
+            'value' => 0,
+            'percentage' => '0.00',
+            'description' => 'Di luar toleransi',
+            'result' => 'fail',
+            'requires_note' => false,
+            'note_label' => null,
+        ];
     }
 
     public function scoreForChecklist(InspectionChecklist $checklist): ?float
@@ -1169,6 +1185,9 @@ class InspectBuyback extends Page
                     ->pluck('value')
                     ->map(fn (mixed $value): string => (string) $value)
                     ->all();
+                if ($isWeightToleranceChecklist) {
+                    $scaleValues[] = '0';
+                }
                 $requiresScale = $checklist->is_required || $isWeightToleranceChecklist;
                 $rules["scaleValues.{$key}"] = $requiresScale
                     ? ['required', 'integer', Rule::in($scaleValues)]
@@ -1340,6 +1359,26 @@ class InspectBuyback extends Page
                     ->where('gold_type_id', $target->gold_type_id)
                     ->count();
                 abort_unless($kilobarCount < $target->quantity, 409);
+
+                if ($kilobarCount === 0) {
+                    $target->inspection_checklists_snapshot = $checklists
+                        ->map(fn (InspectionChecklist $checklist): array => $checklist->only([
+                            'checklist_id',
+                            'gold_type_id',
+                            'checklist_name',
+                            'description',
+                            'input_type',
+                            'response_options',
+                            'scale_options',
+                            'weight_tolerance_options',
+                            'is_required',
+                            'weight_percentage',
+                            'display_order',
+                            'status',
+                        ]))
+                        ->all();
+                    $target->save();
+                }
 
                 $item = $transaction->items()->create([
                     'gold_type_id' => $target->gold_type_id,
@@ -1798,20 +1837,22 @@ class InspectBuyback extends Page
         $configuredHundredths = 0;
 
         foreach ($checklists as $checklist) {
+            if (is_numeric($checklist->weight_percentage)) {
+                $weight = max(0, (float) $checklist->weight_percentage);
+                $weights[$checklist->getKey()] = $weight;
+                $configuredHundredths += (int) round($weight * 100);
+
+                continue;
+            }
+
             if (
                 $checklist->hasWeightToleranceOptions()
                 || (is_array($checklist->scale_options) && $checklist->scale_options !== [])
             ) {
-                if (is_numeric($checklist->weight_percentage)) {
-                    $weight = max(0, (float) $checklist->weight_percentage);
-                    $weights[$checklist->getKey()] = $weight;
-                    $configuredHundredths += (int) round($weight * 100);
-                } else {
-                    $legacyWeight = $checklist->hasWeightToleranceOptions()
-                        ? $this->legacyScoringWeight($checklist)
-                        : 1.0;
-                    $legacyWeights[$checklist->getKey()] = $legacyWeight > 0 ? $legacyWeight : 1.0;
-                }
+                $legacyWeight = $checklist->hasWeightToleranceOptions()
+                    ? $this->legacyScoringWeight($checklist)
+                    : 1.0;
+                $legacyWeights[$checklist->getKey()] = $legacyWeight > 0 ? $legacyWeight : 1.0;
 
                 continue;
             }
@@ -1907,6 +1948,31 @@ class InspectBuyback extends Page
     {
         if ($goldTypeId === null) {
             return new Collection;
+        }
+
+        if (
+            $this->creatingKilobarItem
+            && ! $this->transaction->items()->where('gold_type_id', $goldTypeId)->exists()
+        ) {
+            return GoldType::query()
+                ->findOrFail($goldTypeId)
+                ->inspectionChecklists()
+                ->where('status', 'active')
+                ->orderBy('display_order')
+                ->get([
+                    'checklist_id',
+                    'gold_type_id',
+                    'checklist_name',
+                    'description',
+                    'input_type',
+                    'response_options',
+                    'scale_options',
+                    'weight_tolerance_options',
+                    'is_required',
+                    'weight_percentage',
+                    'display_order',
+                    'status',
+                ]);
         }
 
         $target = $this->transaction->itemTypeTargets()

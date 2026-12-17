@@ -7232,9 +7232,9 @@ class FilamentDashboardTest extends TestCase
             ->set('description', 'Periksa kondisi segel baru.')
             ->set('weightPercentage', '25')
             ->set('scaleOptions', [
-                ['value' => 1, 'percentage' => '25.00', 'description' => 'Segel baru bermasalah', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
-                ['value' => 2, 'percentage' => '40.00', 'description' => 'Segel agak aus', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
-                ['value' => 3, 'percentage' => '55.00', 'description' => 'Segel cukup baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
+                ['value' => 1, 'percentage' => '34.00', 'description' => 'Segel baru bermasalah', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
+                ['value' => 2, 'percentage' => '33.00', 'description' => 'Segel agak aus', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
+                ['value' => 3, 'percentage' => '0.00', 'description' => 'Segel cukup baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
                 ['value' => 4, 'percentage' => '70.00', 'description' => 'Segel baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
                 ['value' => 5, 'percentage' => '85.00', 'description' => 'Segel sangat baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
                 ['value' => 6, 'percentage' => '100.00', 'description' => 'Segel sempurna', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
@@ -7314,8 +7314,8 @@ class FilamentDashboardTest extends TestCase
             ->firstWhere('checklist_id', $checklist->getKey());
         $this->assertSame('25.00', $newChecklistSnapshot['weight_percentage']);
         $this->assertCount(6, $newChecklistSnapshot['scale_options']);
-        $this->assertSame('25.00', $newChecklistSnapshot['scale_options'][0]['percentage']);
-        $this->assertSame('Segel baru bermasalah', $newChecklistSnapshot['scale_options'][0]['description']);
+        $this->assertSame('33.00', $newChecklistSnapshot['scale_options'][1]['percentage']);
+        $this->assertSame('Segel agak aus', $newChecklistSnapshot['scale_options'][1]['description']);
         $newInspectionPage = Livewire::withQueryParams([
             'transaction' => $newTransaction->getKey(),
             'item' => $newItem->getKey(),
@@ -7324,18 +7324,19 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Segel Baru')
             ->assertSee('Segel baru bermasalah')
             ->assertSee('Skala 1–6')
-            ->call('setScaleValue', $checklist->getKey(), '1')
+            ->call('setScaleValue', $checklist->getKey(), '2')
+            ->assertSee('33,00%')
             ->assertSee('Perlu Tinjauan Baru')
-            ->assertSee('6,25');
+            ->assertSee('8,25');
 
         $newChecklist = $newInspectionPage->instance()->checklists
             ->firstWhere('checklist_id', $checklist->getKey());
         $this->assertSame(25.0, $newInspectionPage->instance()->itemWeightPercentage($newChecklist));
         $this->assertTrue($newInspectionPage->instance()->hasCompleteWeightConfiguration());
-        $this->assertSame(6.25, $newInspectionPage->instance()->recommendationScore());
+        $this->assertSame(8.25, $newInspectionPage->instance()->recommendationScore());
         $newInspectionPage
             ->set('qcNotes', 'Catatan QC baru')
-            ->call('saveInspection', 'approved', 6.25)
+            ->call('saveInspection', 'approved', 8.25)
             ->assertHasNoErrors();
 
         $newInspection = Inspection::query()->where('item_id', $newItem->getKey())->firstOrFail();
@@ -7344,10 +7345,88 @@ class FilamentDashboardTest extends TestCase
         $this->assertSame('Catatan rekomendasi baru.', $newInspection->recommendationNoteForHistory());
         $this->assertSame('Segel Baru', $newDetail->checklist_name_snapshot);
         $this->assertSame('25.00', $newDetail->weight_percentage_snapshot);
-        $this->assertSame('Segel baru bermasalah', $newDetail->condition_description_snapshot);
-        $this->assertSame('25.00', $newDetail->scale_percentage_snapshot);
-        $this->assertSame('6.2500', $newDetail->score_snapshot);
+        $this->assertSame('Segel agak aus', $newDetail->condition_description_snapshot);
+        $this->assertSame('33.00', $newDetail->scale_percentage_snapshot);
+        $this->assertSame('8.2500', $newDetail->score_snapshot);
         $this->assertSame('Catatan QC baru', $newInspection->qc_notes);
+    }
+
+    public function test_inspection_uses_explicit_master_weights_for_legacy_kilobar_checklists(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        $kilobarTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Kilobar',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        $weightPercentages = [
+            'BullionProtect' => '25.00',
+            'Berat Emas' => '25.00',
+            'Kondisi Segel' => '50.00',
+        ];
+
+        $displayOrder = 0;
+        foreach ($weightPercentages as $checklistName => $weightPercentage) {
+            $displayOrder++;
+
+            InspectionChecklist::query()->create([
+                'gold_type_id' => $kilobarTypeId,
+                'checklist_name' => $checklistName,
+                'input_type' => 'select',
+                'response_options' => [
+                    ['label' => 'Sesuai', 'result' => 'pass', 'weight_percentage' => '100.00'],
+                    ['label' => 'Tidak sesuai', 'result' => 'fail', 'weight_percentage' => '0.00'],
+                ],
+                'weight_percentage' => $weightPercentage,
+                'is_required' => true,
+                'display_order' => $displayOrder,
+                'status' => 'active',
+            ]);
+        }
+
+        BuybackTransaction::query()
+            ->findOrFail($transactionId)
+            ->itemTypeTargets()
+            ->create([
+                'gold_type_id' => $kilobarTypeId,
+                'quantity' => 1,
+            ]);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $kilobarTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'QC-KILOBAR-LEGACY-WEIGHTS',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $inspection = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])->test(InspectBuyback::class);
+        $checklists = $inspection->instance()->checklists;
+
+        $inspection
+            ->assertSee('25%')
+            ->assertSee('50%');
+
+        $this->assertSame(
+            $weightPercentages,
+            $checklists
+                ->mapWithKeys(fn (InspectionChecklist $checklist): array => [
+                    $checklist->checklist_name => number_format(
+                        $inspection->instance()->itemWeightPercentage($checklist),
+                        2,
+                        '.',
+                        '',
+                    ),
+                ])
+                ->all(),
+        );
+        $this->assertTrue($inspection->instance()->hasCompleteWeightConfiguration());
     }
 
     public function test_qc_recommendation_note_tracks_score_ranges_without_changing_score(): void
@@ -7469,9 +7548,9 @@ class FilamentDashboardTest extends TestCase
                 'weight_tolerance_options' => json_encode([
                     [
                         'value' => 1,
-                        'minimum_difference' => '0.000',
-                        'maximum_difference' => '1.000',
-                        'percentage' => '66.66',
+                        'minimum_difference' => '1.000',
+                        'maximum_difference' => '5.000',
+                        'percentage' => '80.00',
                         'description' => 'Dalam toleransi',
                         'result' => 'pass',
                         'requires_note' => false,
@@ -7479,8 +7558,8 @@ class FilamentDashboardTest extends TestCase
                     ],
                     [
                         'value' => 2,
-                        'minimum_difference' => '1.001',
-                        'maximum_difference' => '999999999.999',
+                        'minimum_difference' => '6.000',
+                        'maximum_difference' => '10.000',
                         'percentage' => '0.00',
                         'description' => 'Di luar toleransi',
                         'result' => 'fail',
@@ -7511,12 +7590,43 @@ class FilamentDashboardTest extends TestCase
             'color' => 'success',
             'is_active' => true,
         ]);
-        BuybackTransaction::query()
+        $target = BuybackTransaction::query()
             ->findOrFail($transactionId)
             ->itemTypeTargets()
             ->create([
                 'gold_type_id' => $kilobarTypeId,
                 'quantity' => 1,
+            ]);
+        $this->assertSame(
+            '1.000',
+            collect($target->inspection_checklists_snapshot)
+                ->firstWhere('checklist_id', $weightChecklistId)['weight_tolerance_options'][0]['minimum_difference'],
+        );
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $weightChecklistId)
+            ->update([
+                'weight_tolerance_options' => json_encode([
+                    [
+                        'value' => 1,
+                        'minimum_difference' => '0.000',
+                        'maximum_difference' => '0.500',
+                        'percentage' => '66.66',
+                        'description' => 'Dalam toleransi',
+                        'result' => 'pass',
+                        'requires_note' => false,
+                        'note_label' => null,
+                    ],
+                    [
+                        'value' => 2,
+                        'minimum_difference' => '0.501',
+                        'maximum_difference' => '10.000',
+                        'percentage' => '0.00',
+                        'description' => 'Di luar toleransi',
+                        'result' => 'fail',
+                        'requires_note' => false,
+                        'note_label' => null,
+                    ],
+                ]),
             ]);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
@@ -7533,8 +7643,17 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Input oleh QC (berat acuan produk)')
             ->assertSee('Berat Aktual')
             ->assertSee('Input oleh QC (hasil timbangan)')
+            ->assertSee('qc-weight-tolerance-fields grid grid-cols-2 items-start gap-2', false)
+            ->assertSee('qc-weight-tolerance-field flex min-w-0 flex-col', false)
+            ->assertSee('block min-h-8 leading-4', false)
+            ->assertSee('mt-0.5 block min-h-8 font-normal leading-4', false)
             ->assertDontSee('Berat standar sistem (QR/API) belum tersedia')
             ->assertDontSee('skala manual tetap tersedia');
+        $this->assertSame(
+            '1.000',
+            collect($target->fresh()->inspection_checklists_snapshot)
+                ->firstWhere('checklist_id', $weightChecklistId)['weight_tolerance_options'][0]['minimum_difference'],
+        );
 
         $this->assertFalse($inspection->instance()->canSaveQc());
         $inspection
@@ -7551,6 +7670,10 @@ class FilamentDashboardTest extends TestCase
                 "checklistValues.{$weightChecklistId}",
             ])
             ->set("standardWeightValues.{$weightChecklistId}", '125.000')
+            ->set("checklistValues.{$weightChecklistId}", '125.000')
+            ->assertSet("scaleValues.{$weightChecklistId}", 1)
+            ->assertSee('0 g')
+            ->assertSee('66,66')
             ->set("checklistValues.{$weightChecklistId}", '124.500')
             ->set("checklistValues.{$bullionChecklistId}", 'present')
             ->assertSet("scaleValues.{$weightChecklistId}", 1)
@@ -7581,6 +7704,11 @@ class FilamentDashboardTest extends TestCase
             ->call('saveInspection', 'approved', $score)
             ->assertHasNoErrors();
 
+        $this->assertSame(
+            '0.000',
+            collect($target->fresh()->inspection_checklists_snapshot)
+                ->firstWhere('checklist_id', $weightChecklistId)['weight_tolerance_options'][0]['minimum_difference'],
+        );
         $itemId = (int) DB::table('buyback_items')
             ->where('transaction_id', $transactionId)
             ->value('item_id');
@@ -7590,7 +7718,7 @@ class FilamentDashboardTest extends TestCase
             'manual_value' => '124.500',
             'weight_difference_snapshot' => '0.500',
             'tolerance_minimum_snapshot' => '0.000',
-            'tolerance_maximum_snapshot' => '1.000',
+            'tolerance_maximum_snapshot' => '0.500',
             'scale_value_snapshot' => 1,
             'scale_percentage_snapshot' => '66.66',
             'score_snapshot' => '66.6600',
@@ -7627,8 +7755,8 @@ class FilamentDashboardTest extends TestCase
             'standard_weight_snapshot' => '126.000',
             'manual_value' => '124.500',
             'weight_difference_snapshot' => '1.500',
-            'tolerance_minimum_snapshot' => '1.001',
-            'tolerance_maximum_snapshot' => '999999999.999',
+            'tolerance_minimum_snapshot' => '0.501',
+            'tolerance_maximum_snapshot' => '10.000',
             'scale_value_snapshot' => 2,
             'scale_percentage_snapshot' => '0.00',
             'score_snapshot' => '0.0000',
@@ -7679,7 +7807,7 @@ class FilamentDashboardTest extends TestCase
             ->set('scaleOptions.0.minimum_difference', '1.100')
             ->call('saveChecklist')
             ->assertHasErrors('scaleOptions.0.maximum_difference')
-            ->set('scaleOptions.0.minimum_difference', '1.000')
+            ->set('scaleOptions.0.minimum_difference', '0.000')
             ->set('scaleOptions.0.maximum_difference', '5.000')
             ->set('scaleOptions.1.minimum_difference', '5.000')
             ->call('saveChecklist')
@@ -7693,7 +7821,7 @@ class FilamentDashboardTest extends TestCase
 
         $masterChecklistList = Livewire::test(ManualInspectionChecklistPage::class)
             ->set('selectedGoldTypeId', $goldTypeId);
-        $this->assertMatchesRegularExpression('/1\s*–\s*5 g/', $masterChecklistList->html());
+        $this->assertMatchesRegularExpression('/0\s*–\s*5 g/', $masterChecklistList->html());
 
         $weightChecklist->refresh();
         $this->assertSame($weightChecklistId, (int) $weightChecklist->getKey());
@@ -7736,6 +7864,7 @@ class FilamentDashboardTest extends TestCase
 
         $newWeightSnapshot = collect($newTarget->inspection_checklists_snapshot)
             ->firstWhere('checklist_id', $weightChecklistId);
+        $this->assertSame('0.000', $newWeightSnapshot['weight_tolerance_options'][0]['minimum_difference']);
         $this->assertSame('5.000', $newWeightSnapshot['weight_tolerance_options'][0]['maximum_difference']);
         $this->assertSame('6.000', $newWeightSnapshot['weight_tolerance_options'][1]['minimum_difference']);
         $this->assertSame('10.000', $newWeightSnapshot['weight_tolerance_options'][1]['maximum_difference']);
@@ -7759,7 +7888,22 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Toleransi')
             ->assertSee('1')
             ->assertSee('Dalam toleransi');
-        $this->assertMatchesRegularExpression('/Toleransi\s*1\s*–\s*5 g/', $inspection->html());
+        $inspection
+            ->set("checklistValues.{$weightChecklistId}", '10.000')
+            ->assertSet("scaleValues.{$weightChecklistId}", 1)
+            ->assertSee('0 g')
+            ->assertSee('80%');
+        $this->assertSame(
+            56.0,
+            $inspection->instance()->scoreForChecklist(
+                $inspection->instance()->checklists->firstWhere('checklist_id', $weightChecklistId),
+            ),
+        );
+        $this->assertSame(56.0, $inspection->instance()->recommendationScore());
+        $inspection
+            ->set("checklistValues.{$weightChecklistId}", '5.000')
+            ->assertSet("scaleValues.{$weightChecklistId}", 1);
+        $this->assertMatchesRegularExpression('/Toleransi\s*0\s*–\s*5 g/', $inspection->html());
         $inspection
             ->call('setScaleValue', $bullionChecklistId, '1')
             ->assertHasNoErrors();
@@ -7784,7 +7928,7 @@ class FilamentDashboardTest extends TestCase
             'manual_value' => '5.000',
             'standard_weight_snapshot' => '10.000',
             'weight_difference_snapshot' => '5.000',
-            'tolerance_minimum_snapshot' => '1.000',
+            'tolerance_minimum_snapshot' => '0.000',
             'tolerance_maximum_snapshot' => '5.000',
             'weight_percentage_snapshot' => '70.00',
             'scale_percentage_snapshot' => '80.00',
@@ -7829,6 +7973,59 @@ class FilamentDashboardTest extends TestCase
             'scale_percentage_snapshot' => '0.00',
             'score_snapshot' => '0.0000',
         ]);
+
+        $gapInspection = Livewire::withQueryParams([
+            'transaction' => $newTransactionId,
+            'item' => $newItemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->set("checklistValues.{$weightChecklistId}", '4.500')
+            ->assertSet("scaleValues.{$weightChecklistId}", 0)
+            ->assertSee('Di luar toleransi')
+            ->assertSee('Di luar rentang toleransi master')
+            ->assertSee('0%')
+            ->call('saveInspection')
+            ->assertHasNoErrors()
+            ->assertReturned([
+                'recommendationScore' => 30,
+                'recommendationLabel' => null,
+                'recommendationText' => null,
+            ]);
+
+        $this->assertSame(
+            0.0,
+            $gapInspection->instance()->scoreForChecklist(
+                $gapInspection->instance()->checklists->firstWhere('checklist_id', $weightChecklistId),
+            ),
+        );
+        $gapInspection
+            ->call('saveInspection', 'rejected', 30)
+            ->assertHasNoErrors();
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $weightChecklistId,
+            'scale_value_snapshot' => 0,
+            'scale_percentage_snapshot' => '0.00',
+            'score_snapshot' => '0.0000',
+            'condition_description_snapshot' => 'Di luar toleransi',
+            'manual_value' => '4.500',
+            'weight_difference_snapshot' => '5.500',
+            'tolerance_minimum_snapshot' => null,
+            'tolerance_maximum_snapshot' => null,
+        ]);
+        $reopenedGapInspection = Livewire::withQueryParams([
+            'transaction' => $newTransactionId,
+            'item' => $newItemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertSet("checklistValues.{$weightChecklistId}", '4.5')
+            ->assertSet("scaleValues.{$weightChecklistId}", 0)
+            ->assertSee('Di luar toleransi');
+        $this->assertSame(
+            0.0,
+            $reopenedGapInspection->instance()->scoreForChecklist(
+                $reopenedGapInspection->instance()->checklists->firstWhere('checklist_id', $weightChecklistId),
+            ),
+        );
         $this->assertSame(
             '1.000',
             collect($oldTarget->fresh()->inspection_checklists_snapshot)
@@ -8053,11 +8250,11 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('200,00%')
             ->assertDontSee('Konfigurasi bobot')
             ->call('setSelectChecklistValue', $bullionChecklistId, 'Segel baik')
-            ->assertSee('85,00')
+            ->assertSee('85')
             ->call('setSelectChecklistValue', $bullionChecklistId, 'Segel rusak')
             ->assertSee('70,00%')
             ->call('setSelectChecklistValue', $bullionChecklistId, 'Segel baik')
-            ->assertSee('85,00')
+            ->assertSee('85')
             ->call('saveInspection')
             ->assertReturned(['recommendationScore' => 85, 'recommendationLabel' => null, 'recommendationText' => null]);
 
@@ -8083,7 +8280,7 @@ class FilamentDashboardTest extends TestCase
             ->call('openInspection', $itemId)
             ->assertSet("checklistValues.{$bullionChecklistId}", 'Segel baik')
             ->assertSet("checklistValues.{$weightChecklistId}", 'Kondisi rusak')
-            ->assertSee('85,00')
+            ->assertSee('85')
             ->assertSee('100,00%')
             ->assertSee('70,00%');
     }
