@@ -7439,10 +7439,34 @@ class FilamentDashboardTest extends TestCase
         $bullionChecklistId = $this->checklistId($kilobarTypeId, 'BullionProtect');
         DB::table('inspection_checklists')
             ->where('checklist_id', $weightChecklistId)
-            ->update(['weight_percentage' => '70.00']);
+            ->update([
+                'weight_percentage' => '100.00',
+                'weight_tolerance_options' => json_encode([
+                    [
+                        'value' => 1,
+                        'minimum_difference' => '0.000',
+                        'maximum_difference' => '1.000',
+                        'percentage' => '66.66',
+                        'description' => 'Dalam toleransi',
+                        'result' => 'pass',
+                        'requires_note' => false,
+                        'note_label' => null,
+                    ],
+                    [
+                        'value' => 2,
+                        'minimum_difference' => '1.001',
+                        'maximum_difference' => '999999999.999',
+                        'percentage' => '0.00',
+                        'description' => 'Di luar toleransi',
+                        'result' => 'fail',
+                        'requires_note' => false,
+                        'note_label' => null,
+                    ],
+                ]),
+            ]);
         DB::table('inspection_checklists')
             ->where('checklist_id', $bullionChecklistId)
-            ->update(['weight_percentage' => '30.00']);
+            ->update(['weight_percentage' => '0.00']);
         DB::table('buyback_transactions')
             ->where('transaction_id', $transactionId)
             ->update(['expected_item_count' => 1]);
@@ -7458,7 +7482,7 @@ class FilamentDashboardTest extends TestCase
             'minimum_score' => '60.01',
             'maximum_score' => '100.00',
             'recommendation_label' => 'Layak QC',
-            'recommendation_text' => 'Hasil sesuai standar.',
+            'recommendation_text' => 'Layak QC',
             'color' => 'success',
             'is_active' => true,
         ]);
@@ -7508,15 +7532,20 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('0,5 g')
             ->assertSee('Dalam toleransi')
             ->assertSee('Toleransi')
-            ->assertSee('56,00')
+            ->assertSee('66,66')
             ->assertSee('Skor Akhir')
-            ->assertSee('86,00')
+            ->assertSee('66,66')
             ->assertSee('Layak QC')
             ->call('saveInspection')
-            ->assertHasNoErrors();
+            ->assertHasNoErrors()
+            ->assertReturned([
+                'recommendationScore' => 66.66,
+                'recommendationLabel' => 'Layak QC',
+                'recommendationText' => 'Layak QC',
+            ]);
 
         $score = $inspection->instance()->recommendationScore();
-        $this->assertSame(86.0, $score);
+        $this->assertSame(66.66, $score);
         $inspection
             ->call('saveInspection', 'approved', $score)
             ->assertHasNoErrors();
@@ -7532,8 +7561,8 @@ class FilamentDashboardTest extends TestCase
             'tolerance_minimum_snapshot' => '0.000',
             'tolerance_maximum_snapshot' => '1.000',
             'scale_value_snapshot' => 1,
-            'scale_percentage_snapshot' => '80.00',
-            'score_snapshot' => '56.0000',
+            'scale_percentage_snapshot' => '66.66',
+            'score_snapshot' => '66.6600',
         ]);
         $this->assertDatabaseHas('inspections', [
             'item_id' => $itemId,
@@ -7552,13 +7581,13 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('1,5 g')
             ->assertSee('Di luar toleransi')
             ->assertSee('Skor Akhir')
-            ->assertSee('30,00')
+            ->assertSee('0,00')
             ->assertSee('Periksa Ulang')
             ->call('saveInspection')
             ->assertHasNoErrors();
 
         $editedScore = $edit->instance()->recommendationScore();
-        $this->assertSame(30.0, $editedScore);
+        $this->assertSame(0.0, $editedScore);
         $edit->call('saveInspection', 'approved', $editedScore)
             ->assertHasNoErrors();
 
