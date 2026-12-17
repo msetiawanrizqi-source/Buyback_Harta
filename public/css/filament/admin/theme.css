@@ -2594,6 +2594,10 @@ html::-webkit-scrollbar {
     font-weight: 400;
 }
 
+.qc-weight-tolerance-field > span:first-child {
+    min-height: 3em;
+}
+
 .qc-weight-tolerance-difference,
 .qc-weight-tolerance-result {
     display: flex;
