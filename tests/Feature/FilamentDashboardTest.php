@@ -6467,11 +6467,15 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Penilaian Pemeriksaan')
             ->assertSee('Hasil Pemeriksaan')
             ->assertSee('Keterangan Skala Penilaian (per Item)')
-            ->assertSee('Item Kilobar belum memiliki berat standar per barang.')
+            ->assertSee('Berat Standar')
+            ->assertSee('Input oleh QC (berat acuan produk)')
+            ->assertSee('Berat Aktual')
+            ->assertSee('Input oleh QC (hasil timbangan)')
+            ->assertDontSee('Item Kilobar belum memiliki berat standar per barang.')
             ->assertDontSee('qc-matrix-table', false);
 
         $inspectionPage
-            ->assertSee('Berat tidak sesuai standar')
+            ->assertSee('Selisih berat:')
             ->assertDontSee('Berat Emas (g)')
             ->assertDontSee('Input Berat Emas')
             ->assertSee('type="checkbox"', false)
@@ -6498,16 +6502,9 @@ class FilamentDashboardTest extends TestCase
             ->call('setChecklistValue', $bullionChecklistId, 'present')
             ->call('setChecklistValue', $bullionChecklistId, 'damaged')
             ->assertDontSee('Alasan kerusakan')
+            ->set("standardWeightValues.{$weightChecklistId}", '1.000')
             ->set("checklistValues.{$weightChecklistId}", '1.000')
-            ->assertSet("weightConditions.{$weightChecklistId}", 'matching')
-            ->call('setWeightMismatch', $weightChecklistId, true)
-            ->assertSet("weightConditions.{$weightChecklistId}", 'not_matching')
-            ->assertDontSee('Alasan ketidaksesuaian')
-            ->call('setWeightMismatch', $weightChecklistId, false)
-            ->assertSet("weightConditions.{$weightChecklistId}", 'matching')
-            ->call('setWeightMismatch', $weightChecklistId, true)
-            ->set("checklistNotes.{$weightChecklistId}", 'Berat aktual tidak sesuai')
-            ->call('setWeightMismatch', $weightChecklistId, false)
+            ->assertSet("scaleValues.{$weightChecklistId}", 1)
             ->set('qcNotes', 'Kemasan BullionProtect rusak.')
             ->call('saveInspection')
             ->assertHasNoErrors();
@@ -6534,8 +6531,10 @@ class FilamentDashboardTest extends TestCase
         ]);
         $this->assertDatabaseHas('inspection_details', [
             'checklist_name_snapshot' => 'Berat Emas',
-            'standard_weight_snapshot' => null,
-            'weight_difference_snapshot' => null,
+            'standard_weight_snapshot' => '1.000',
+            'weight_difference_snapshot' => '0.000',
+            'tolerance_minimum_snapshot' => '0.000',
+            'tolerance_maximum_snapshot' => '1.000',
         ]);
         $this->assertDatabaseHas('inspection_details', [
             'checklist_name_snapshot' => 'BullionProtect',
@@ -6549,7 +6548,7 @@ class FilamentDashboardTest extends TestCase
         $this->assertDatabaseHas('inspection_details', [
             'checklist_name_snapshot' => 'Berat Emas',
             'result' => 'pass',
-            'manual_value' => null,
+            'manual_value' => '1.000',
         ]);
 
         $inspection = Livewire::withQueryParams([
@@ -6634,8 +6633,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Kode EMA tidak sesuai')
             ->assertSee('inputmode="numeric"', false)
             ->set("checklistValues.{$bullionChecklistId}", 'present')
-            ->set("checklistValues.{$weightChecklistId}", '1000.000')
-            ->set("weightConditions.{$weightChecklistId}", 'matching');
+            ->set("standardWeightValues.{$weightChecklistId}", '1000.000')
+            ->set("checklistValues.{$weightChecklistId}", '1000.000');
 
         $emaCodeLabel = [];
         $emaCodeInput = [];
@@ -6653,7 +6652,7 @@ class FilamentDashboardTest extends TestCase
         $component->set('manualEmaCode', '12345')
             ->call('setEmaCodeMismatch', true)
             ->assertSet('manualEmaCode', '')
-            ->assertSee('80,00')
+            ->assertSee('64,00')
             ->assertSee('Alasan ketidaksesuaian <strong>*</strong>', false);
 
         $emaCodeInput = [];
@@ -6717,10 +6716,10 @@ class FilamentDashboardTest extends TestCase
             ->set('manualEmaCode', '')
             ->set('emaCodeMismatchReason', 'Kode pada barang berbeda dari data')
             ->call('saveInspection')
-            ->assertReturned(['recommendationScore' => 80, 'recommendationLabel' => null, 'recommendationText' => null]);
+            ->assertReturned(['recommendationScore' => 64, 'recommendationLabel' => null, 'recommendationText' => null]);
 
         $component
-            ->call('saveInspection', 'approved', 80)
+            ->call('saveInspection', 'approved', 64)
             ->assertHasNoErrors();
 
         $this->assertDatabaseHas('buyback_items', [
@@ -6732,13 +6731,17 @@ class FilamentDashboardTest extends TestCase
         ]);
         $this->assertDatabaseHas('inspections', [
             'item_id' => $itemId,
-            'recommendation_score' => '80.00',
+            'recommendation_score' => '64.00',
         ]);
         $this->assertDatabaseHas('inspection_details', [
             'inspection_id' => DB::table('inspections')->where('item_id', $itemId)->value('inspection_id'),
             'checklist_name_snapshot' => 'Berat Emas',
             'result' => 'pass',
-            'manual_value' => null,
+            'standard_weight_snapshot' => '1000.000',
+            'manual_value' => '1000.000',
+            'weight_difference_snapshot' => '0.000',
+            'scale_percentage_snapshot' => '80.00',
+            'score_snapshot' => '64.0000',
         ]);
 
         $inspection = Livewire::withQueryParams([
@@ -6748,7 +6751,8 @@ class FilamentDashboardTest extends TestCase
             ->test(InspectBuyback::class)
             ->assertSet('itemIsKilobar', true)
             ->assertSet('manualEmaCode', '')
-            ->assertSet("checklistValues.{$weightChecklistId}", 'Berat sesuai standar')
+            ->assertSet("standardWeightValues.{$weightChecklistId}", '1000')
+            ->assertSet("checklistValues.{$weightChecklistId}", '1000')
             ->assertSet('emaCodeMismatch', true)
             ->assertSet('emaCodeMismatchReason', 'Kode pada barang berbeda dari data')
             ->call('setEmaCodeMismatch', false)
@@ -6759,8 +6763,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Kode EMA wajib diisi untuk jenis emas Goldbar.')
             ->set('manualEmaCode', '12345678')
             ->call('saveInspection')
-            ->assertReturned(['recommendationScore' => 100, 'recommendationLabel' => null, 'recommendationText' => null])
-            ->call('saveInspection', 'approved', 100)
+            ->assertReturned(['recommendationScore' => 84, 'recommendationLabel' => null, 'recommendationText' => null])
+            ->call('saveInspection', 'approved', 84)
             ->assertHasNoErrors();
 
         $this->assertDatabaseHas('buyback_items', [
@@ -6771,7 +6775,7 @@ class FilamentDashboardTest extends TestCase
         ]);
         $this->assertDatabaseHas('inspections', [
             'item_id' => $itemId,
-            'recommendation_score' => '100.00',
+            'recommendation_score' => '84.00',
         ]);
     }
 
@@ -6794,7 +6798,7 @@ class FilamentDashboardTest extends TestCase
         $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
         DB::table('inspection_checklists')
             ->where('checklist_id', $weightChecklistId)
-            ->update(['weight_percentage' => '45.00']);
+            ->update(['weight_percentage' => '0.00']);
         DB::table('inspection_checklists')->insert([
             'gold_type_id' => $goldTypeId,
             'checklist_name' => 'Kode EMA',
@@ -6814,12 +6818,14 @@ class FilamentDashboardTest extends TestCase
         ])
             ->test(InspectBuyback::class)
             ->assertSee('Pilih skala untuk menghitung rekomendasi.')
-            ->call('setWeightMismatch', $weightChecklistId, true)
-            ->assertSee('0,00')
-            ->call('setWeightMismatch', $weightChecklistId, false)
-            ->assertSee('100,00')
+            ->set("standardWeightValues.{$weightChecklistId}", '1.000')
+            ->set("checklistValues.{$weightChecklistId}", '1.000')
+            ->assertSet("scaleValues.{$weightChecklistId}", 1)
+            ->assertSee('Pilih skala untuk menghitung rekomendasi.')
             ->call('setEmaCodeMismatch', true)
-            ->assertSee('100,00');
+            ->assertSee('0,00')
+            ->call('setEmaCodeMismatch', false)
+            ->assertSee('Pilih skala untuk menghitung rekomendasi.');
     }
 
     public function test_inspection_page_can_select_another_item_in_the_same_transaction(): void
@@ -7420,6 +7426,156 @@ class FilamentDashboardTest extends TestCase
             'item_id' => $itemId,
             'recommendation_score' => '85.00',
             'result_status' => 'rejected',
+        ]);
+    }
+
+    public function test_goldbar_without_qr_weight_requires_manual_standard_and_actual_weights(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        $kilobarTypeId = $this->createSupportedReceptionGoldTypes()['kilobar'];
+        app(InspectionChecklistSeeder::class)->run();
+
+        $weightChecklistId = $this->checklistId($kilobarTypeId, 'Berat Emas');
+        $bullionChecklistId = $this->checklistId($kilobarTypeId, 'BullionProtect');
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $weightChecklistId)
+            ->update(['weight_percentage' => '70.00']);
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $bullionChecklistId)
+            ->update(['weight_percentage' => '30.00']);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['expected_item_count' => 1]);
+        InspectionRecommendation::query()->create([
+            'minimum_score' => '0.00',
+            'maximum_score' => '60.00',
+            'recommendation_label' => 'Periksa Ulang',
+            'recommendation_text' => 'Perlu pemeriksaan ulang.',
+            'color' => 'warning',
+            'is_active' => true,
+        ]);
+        InspectionRecommendation::query()->create([
+            'minimum_score' => '60.01',
+            'maximum_score' => '100.00',
+            'recommendation_label' => 'Layak QC',
+            'recommendation_text' => 'Hasil sesuai standar.',
+            'color' => 'success',
+            'is_active' => true,
+        ]);
+        BuybackTransaction::query()
+            ->findOrFail($transactionId)
+            ->itemTypeTargets()
+            ->create([
+                'gold_type_id' => $kilobarTypeId,
+                'quantity' => 1,
+            ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $inspection = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => 0,
+        ])
+            ->test(InspectBuyback::class)
+            ->call('openKilobarInspection', 0)
+            ->set('emaCodeMismatch', true)
+            ->set('emaCodeMismatchReason', 'Kode tidak terbaca')
+            ->assertSee('Berat Standar')
+            ->assertSee('(gram)')
+            ->assertSee('Input oleh QC (berat acuan produk)')
+            ->assertSee('Berat Aktual')
+            ->assertSee('Input oleh QC (hasil timbangan)')
+            ->assertDontSee('Berat standar sistem (QR/API) belum tersedia')
+            ->assertDontSee('skala manual tetap tersedia');
+
+        $this->assertFalse($inspection->instance()->canSaveQc());
+        $inspection
+            ->call('saveInspection')
+            ->assertHasErrors([
+                "standardWeightValues.{$weightChecklistId}",
+                "checklistValues.{$weightChecklistId}",
+            ])
+            ->set("standardWeightValues.{$weightChecklistId}", '0')
+            ->set("checklistValues.{$weightChecklistId}", '0')
+            ->call('saveInspection')
+            ->assertHasErrors([
+                "standardWeightValues.{$weightChecklistId}",
+                "checklistValues.{$weightChecklistId}",
+            ])
+            ->set("standardWeightValues.{$weightChecklistId}", '125.000')
+            ->set("checklistValues.{$weightChecklistId}", '124.500')
+            ->set("checklistValues.{$bullionChecklistId}", 'present')
+            ->assertSet("scaleValues.{$weightChecklistId}", 1)
+            ->assertSee('0,5 g')
+            ->assertSee('Dalam toleransi')
+            ->assertSee('Toleransi')
+            ->assertSee('56,00')
+            ->assertSee('Skor Akhir')
+            ->assertSee('86,00')
+            ->assertSee('Layak QC')
+            ->call('saveInspection')
+            ->assertHasNoErrors();
+
+        $score = $inspection->instance()->recommendationScore();
+        $this->assertSame(86.0, $score);
+        $inspection
+            ->call('saveInspection', 'approved', $score)
+            ->assertHasNoErrors();
+
+        $itemId = (int) DB::table('buyback_items')
+            ->where('transaction_id', $transactionId)
+            ->value('item_id');
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $weightChecklistId,
+            'standard_weight_snapshot' => '125.000',
+            'manual_value' => '124.500',
+            'weight_difference_snapshot' => '0.500',
+            'tolerance_minimum_snapshot' => '0.000',
+            'tolerance_maximum_snapshot' => '1.000',
+            'scale_value_snapshot' => 1,
+            'scale_percentage_snapshot' => '80.00',
+            'score_snapshot' => '56.0000',
+        ]);
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'qc_notes' => null,
+        ]);
+
+        $edit = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])
+            ->test(InspectBuyback::class)
+            ->assertSet("standardWeightValues.{$weightChecklistId}", '125')
+            ->assertSet("checklistValues.{$weightChecklistId}", '124.5')
+            ->set("standardWeightValues.{$weightChecklistId}", '126.000')
+            ->assertSet("scaleValues.{$weightChecklistId}", 2)
+            ->assertSee('1,5 g')
+            ->assertSee('Di luar toleransi')
+            ->assertSee('Skor Akhir')
+            ->assertSee('30,00')
+            ->assertSee('Periksa Ulang')
+            ->call('saveInspection')
+            ->assertHasNoErrors();
+
+        $editedScore = $edit->instance()->recommendationScore();
+        $this->assertSame(30.0, $editedScore);
+        $edit->call('saveInspection', 'approved', $editedScore)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $weightChecklistId,
+            'standard_weight_snapshot' => '126.000',
+            'manual_value' => '124.500',
+            'weight_difference_snapshot' => '1.500',
+            'tolerance_minimum_snapshot' => '1.001',
+            'tolerance_maximum_snapshot' => '999999999.999',
+            'scale_value_snapshot' => 2,
+            'scale_percentage_snapshot' => '0.00',
+            'score_snapshot' => '0.0000',
+        ]);
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'qc_notes' => null,
         ]);
     }
 

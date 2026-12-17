@@ -148,7 +148,11 @@
                                 $standardWeight = $hasWeightToleranceMaster
                                     ? $this->standardWeightForChecklist($checklist)
                                     : null;
-                                $isWeightToleranceChecklist = $hasWeightToleranceMaster && $standardWeight !== null;
+                                $systemStandardWeight = $hasWeightToleranceMaster
+                                    ? $this->systemStandardWeightForChecklist($checklist)
+                                    : null;
+                                $isWeightToleranceChecklist = $hasWeightToleranceMaster
+                                    && $this->usesWeightToleranceMeasurement($checklist);
                                 $weightDifference = $isWeightToleranceChecklist
                                     ? $this->weightDifferenceForChecklist($checklist)
                                     : null;
@@ -199,20 +203,52 @@
                                         <div class="space-y-2">
                                             <div class="qc-weight-tolerance-fields">
                                                 <label class="qc-weight-tolerance-field text-[10px] font-medium text-gray-600 dark:text-gray-300">
-                                                    Berat Standar
-                                                    <input
-                                                        class="mt-1 h-8 w-full rounded-md border border-gray-300 bg-gray-100 px-2 text-xs text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
-                                                        type="text"
-                                                        value="{{ $standardWeight !== null ? \App\Filament\Widgets\WeightDiscrepancies::formatWeight($standardWeight).' g' : 'Tidak tersedia' }}"
-                                                        readonly
-                                                        aria-readonly="true"
-                                                    >
-                                                    <span class="mt-0.5 block font-normal text-gray-500">
-                                                        {{ $standardWeight !== null ? 'Sumber sistem (QR/API)' : 'Berat standar sistem (QR/API) belum tersedia' }}
+                                                    <span>
+                                                        Berat Standar
+                                                        @if ($systemStandardWeight === null)
+                                                            <strong>*</strong> (gram)
+                                                        @else
+                                                            (gram)
+                                                        @endif
                                                     </span>
+                                                    @if ($systemStandardWeight !== null)
+                                                        <input
+                                                            class="mt-1 h-8 w-full rounded-md border border-gray-300 bg-gray-100 px-2 text-xs text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                                                            type="text"
+                                                            value="{{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight($systemStandardWeight) }} g"
+                                                            readonly
+                                                            aria-readonly="true"
+                                                        >
+                                                        <span class="mt-0.5 block font-normal text-gray-500">
+                                                            Sumber sistem (QR/API)
+                                                        </span>
+                                                    @else
+                                                        <input
+                                                            class="mt-1 h-8 w-full rounded-md border border-gray-300 bg-white px-2 text-xs text-gray-950 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                                                            type="number"
+                                                            wire:model.live="standardWeightValues.{{ $checklistId }}"
+                                                            min="0.001"
+                                                            max="999999999.999"
+                                                            step="0.001"
+                                                            inputmode="decimal"
+                                                            placeholder="0.000"
+                                                            required
+                                                            @disabled($this->transaction->transaction_status === 'completed')
+                                                        >
+                                                        <span class="mt-0.5 block font-normal text-gray-500">
+                                                            Input oleh QC (berat acuan produk)
+                                                        </span>
+                                                        @error("standardWeightValues.{$checklistId}")
+                                                            <span class="mt-0.5 block text-danger-600 dark:text-danger-400">{{ $message }}</span>
+                                                        @enderror
+                                                    @endif
                                                 </label>
                                                 <label class="qc-weight-tolerance-field text-[10px] font-medium text-gray-600 dark:text-gray-300">
-                                                    Berat Aktual (g)
+                                                    @if ($systemStandardWeight === null)
+                                                        <span>Berat Aktual <strong>*</strong> (gram)</span>
+                                                    @else
+                                                        <span>Berat Aktual (g)</span>
+                                                    @endif
                                                     <input
                                                         class="mt-1 h-8 w-full rounded-md border border-gray-300 bg-white px-2 text-xs text-gray-950 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                                                         type="number"
@@ -222,9 +258,15 @@
                                                         step="0.001"
                                                         inputmode="decimal"
                                                         placeholder="0.000"
-                                                        @required($checklist->is_required)
+                                                        required
                                                         @disabled($this->transaction->transaction_status === 'completed')
                                                     >
+                                                    <span class="mt-0.5 block font-normal text-gray-500">
+                                                        Input oleh QC (hasil timbangan)
+                                                    </span>
+                                                    @error("checklistValues.{$checklistId}")
+                                                        <span class="mt-0.5 block text-danger-600 dark:text-danger-400">{{ $message }}</span>
+                                                    @enderror
                                                 </label>
                                             </div>
                                             <div class="qc-weight-tolerance-summary rounded-md border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs dark:border-gray-700 dark:bg-gray-800">
@@ -236,7 +278,7 @@
                                                 </div>
                                                 <div class="qc-weight-tolerance-result">
                                                     @if ($standardWeight === null)
-                                                        <p class="text-warning-700 dark:text-warning-300">QC Berat Emas tidak dapat dinilai tanpa berat standar sistem.</p>
+                                                        <p class="text-gray-500 dark:text-gray-400">Masukkan Berat Standar dan Berat Aktual untuk mencocokkan toleransi secara otomatis.</p>
                                                     @elseif ($selectedScale)
                                                         <span @class([
                                                             'inline-flex rounded-full px-2 py-0.5 font-semibold',
@@ -261,11 +303,7 @@
                                     @else
                                         @if ($hasWeightToleranceMaster)
                                             <p class="mb-1 text-[10px] text-warning-700 dark:text-warning-300">
-                                                @if ($this->creatingKilobarItem)
-                                                    Item Kilobar belum memiliki berat standar per barang. Rentang target hanya menentukan jenis barang, bukan acuan selisih; toleransi otomatis aktif setelah item memiliki data berat QR/API. Skala manual tetap tersedia.
-                                                @else
-                                                    Berat standar QR/API tidak tersimpan pada item ini. Toleransi otomatis belum bisa dihitung; skala manual tetap tersedia.
-                                                @endif
+                                                Berat standar QR/API tidak tersimpan pada item ini. Toleransi otomatis belum bisa dihitung; skala manual tetap tersedia.
                                             </p>
                                         @endif
                                         <div class="mb-1 text-[10px] font-medium text-gray-500">{{ $scaleLabel }}</div>

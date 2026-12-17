@@ -56,6 +56,11 @@ class InspectBuyback extends Page
     /**
      * @var array<int, string|null>
      */
+    public array $standardWeightValues = [];
+
+    /**
+     * @var array<int, string|null>
+     */
     public array $weightConditions = [];
 
     /**
@@ -158,6 +163,27 @@ class InspectBuyback extends Page
             : $this->scaleOptionForChecklistValue($checklist, $value, $options->all());
 
         $this->scaleValues[$checklist->getKey()] = $option['value'] ?? '';
+    }
+
+    public function updatedStandardWeightValues(mixed $value, mixed $key = null): void
+    {
+        if (! $this->usesCustomScales() || $key === null) {
+            return;
+        }
+
+        $checklist = $this->checklists->firstWhere('checklist_id', (int) $key);
+        if ($checklist === null || ! $checklist->hasWeightToleranceOptions()) {
+            return;
+        }
+
+        $option = $this->weightToleranceOptionForActual(
+            $checklist,
+            $this->checklistValues[$checklist->getKey()] ?? null,
+        );
+        $this->scaleValues[$checklist->getKey()] = $option['value'] ?? '';
+        $this->resetValidation("standardWeightValues.{$checklist->getKey()}");
+        $this->resetValidation("checklistValues.{$checklist->getKey()}");
+        $this->resetValidation("scaleValues.{$checklist->getKey()}");
     }
 
     public function updatedWeightConditions(mixed $value, mixed $key = null): void
@@ -331,10 +357,21 @@ class InspectBuyback extends Page
                 && mb_strtolower(trim($checklist->checklist_name)) === 'berat emas';
 
             if ($this->usesCustomScales()) {
+                if (
+                    $this->usesWeightToleranceMeasurement($checklist)
+                    && ($this->standardWeightForChecklist($checklist) === null
+                        || ! is_numeric($value)
+                        || (float) $value <= 0)
+                ) {
+                    $missing++;
+
+                    continue;
+                }
+
                 $selectedScale = $this->selectedScaleOption($checklist);
 
                 if (
-                    ($checklist->is_required || filled($value))
+                    ($checklist->is_required || filled($value) || $this->usesWeightToleranceMeasurement($checklist))
                     && $selectedScale === null
                 ) {
                     $missing++;
@@ -471,7 +508,7 @@ class InspectBuyback extends Page
             if ($this->itemIsKilobar && is_numeric($this->emaCodeWeightPercentage())) {
                 $emaWeight = (float) $this->emaCodeWeightPercentage();
 
-                if ($emaWeight > 0 && ($this->emaCodeMismatch || filled($this->manualEmaCode))) {
+                if ($this->emaCodeMismatch || filled($this->manualEmaCode)) {
                     $hasCalculatedWeight = true;
                     if (! $this->emaCodeMismatch) {
                         $score += $emaWeight;
@@ -680,6 +717,28 @@ class InspectBuyback extends Page
 
     public function standardWeightForChecklist(InspectionChecklist $checklist): ?float
     {
+        if (! $checklist->hasWeightToleranceOptions()) {
+            return null;
+        }
+
+        $systemStandardWeight = $this->systemStandardWeightForChecklist($checklist);
+        if ($systemStandardWeight !== null) {
+            return $systemStandardWeight;
+        }
+
+        if (! $this->itemIsKilobar) {
+            return null;
+        }
+
+        $manualStandardWeight = $this->standardWeightValues[$checklist->getKey()] ?? null;
+
+        return is_numeric($manualStandardWeight) && (float) $manualStandardWeight > 0
+            ? (float) $manualStandardWeight
+            : null;
+    }
+
+    public function systemStandardWeightForChecklist(InspectionChecklist $checklist): ?float
+    {
         if (! $checklist->hasWeightToleranceOptions() || $this->creatingKilobarItem) {
             return null;
         }
@@ -702,7 +761,7 @@ class InspectBuyback extends Page
     private function usesWeightToleranceMeasurement(InspectionChecklist $checklist): bool
     {
         return $checklist->hasWeightToleranceOptions()
-            && $this->standardWeightForChecklist($checklist) !== null;
+            && ($this->systemStandardWeightForChecklist($checklist) !== null || $this->itemIsKilobar);
     }
 
     public function weightDifferenceForChecklist(InspectionChecklist $checklist, mixed $actualWeight = null): ?float
@@ -1068,6 +1127,7 @@ class InspectBuyback extends Page
 
         $rules = [
             'checklistValues' => ['required', 'array', 'min:1'],
+            'standardWeightValues' => ['nullable', 'array'],
             'checklistNotes' => ['nullable', 'array'],
             'qcNotes' => ['nullable', 'string', 'max:500'],
             'manualEmaCode' => ['nullable', 'string', 'max:100', 'regex:/^\d+$/'],
@@ -1096,6 +1156,8 @@ class InspectBuyback extends Page
             $isWeightChecklist = $checklist->isGoldWeightChecklist()
                 && ! $this->usesCustomScales();
             $isWeightToleranceChecklist = $this->usesWeightToleranceMeasurement($checklist);
+            $requiresManualStandardWeight = $isWeightToleranceChecklist
+                && $this->systemStandardWeightForChecklist($checklist) === null;
             $selectedOption = $checklist->input_type === 'select'
                 ? $this->selectedResponseOption($checklist)
                 : null;
@@ -1107,15 +1169,13 @@ class InspectBuyback extends Page
                     ->pluck('value')
                     ->map(fn (mixed $value): string => (string) $value)
                     ->all();
-                $hasActualWeight = $isWeightToleranceChecklist
-                    && filled($this->checklistValues[$key] ?? null);
-                $requiresScale = $checklist->is_required || $hasActualWeight;
+                $requiresScale = $checklist->is_required || $isWeightToleranceChecklist;
                 $rules["scaleValues.{$key}"] = $requiresScale
                     ? ['required', 'integer', Rule::in($scaleValues)]
                     : ['nullable', 'integer', Rule::in($scaleValues)];
                 $messages["scaleValues.{$key}.required"] = $isWeightToleranceChecklist
                     ? ($this->standardWeightForChecklist($checklist) === null
-                        ? 'Berat standar sistem dari QR/API tidak tersedia.'
+                        ? 'Berat standar wajib diisi.'
                         : (blank($this->checklistValues[$key] ?? null)
                             ? 'Berat aktual wajib diisi.'
                             : 'Selisih berat tidak termasuk rentang toleransi master.'))
@@ -1125,13 +1185,20 @@ class InspectBuyback extends Page
             $rules[$noteField] = ['nullable', 'string', 'max:1000'];
 
             if ($isWeightToleranceChecklist) {
+                $standardField = "standardWeightValues.{$key}";
+                $rules[$standardField] = $requiresManualStandardWeight
+                    ? ['required', 'numeric', 'gt:0', 'max:999999999.999', 'decimal:0,3']
+                    : ['nullable', 'numeric', 'gt:0', 'max:999999999.999', 'decimal:0,3'];
+                $messages["{$standardField}.required"] = 'Berat standar wajib diisi.';
+                $messages["{$standardField}.numeric"] = 'Berat standar harus berupa angka.';
+                $messages["{$standardField}.gt"] = 'Berat standar harus lebih besar dari nol.';
+                $messages["{$standardField}.decimal"] = 'Berat standar maksimal menggunakan tiga angka desimal.';
+
                 if (($this->checklistValues[$key] ?? null) === '') {
                     $this->checklistValues[$key] = null;
                 }
 
-                $rules[$field] = $checklist->is_required
-                    ? ['required', 'numeric', 'gt:0', 'max:999999999.999', 'decimal:0,3']
-                    : ['nullable', 'numeric', 'gt:0', 'max:999999999.999', 'decimal:0,3'];
+                $rules[$field] = ['required', 'numeric', 'gt:0', 'max:999999999.999', 'decimal:0,3'];
                 $messages["{$field}.required"] = 'Berat aktual wajib diisi.';
                 $messages["{$field}.numeric"] = 'Berat aktual harus berupa angka.';
                 $messages["{$field}.gt"] = 'Berat aktual harus lebih besar dari nol.';
@@ -1468,6 +1535,11 @@ class InspectBuyback extends Page
                 $checklist->getKey() => '',
             ])
             ->all();
+        $this->standardWeightValues = $this->checklists
+            ->mapWithKeys(fn (InspectionChecklist $checklist): array => [
+                $checklist->getKey() => '',
+            ])
+            ->all();
         $this->scaleValues = $this->checklists
             ->mapWithKeys(fn (InspectionChecklist $checklist): array => [
                 $checklist->getKey() => '',
@@ -1508,6 +1580,17 @@ class InspectBuyback extends Page
         foreach ($this->checklists as $checklist) {
             $detail = $detailsById->get($checklist->getKey());
             $isWeightChecklist = $checklist->isGoldWeightChecklist();
+
+            if (
+                $checklist->hasWeightToleranceOptions()
+                && $this->systemStandardWeightForChecklist($checklist) === null
+                && is_numeric($detail?->standard_weight_snapshot)
+            ) {
+                $this->standardWeightValues[$checklist->getKey()] = rtrim(
+                    rtrim(number_format((float) $detail->standard_weight_snapshot, 3, '.', ''), '0'),
+                    '.',
+                );
+            }
 
             $scaleOptions = $this->scaleOptionsForChecklist($checklist);
             $savedScaleValue = $detail?->scale_value_snapshot;
@@ -1571,6 +1654,11 @@ class InspectBuyback extends Page
     private function loadEmptyInspection(): void
     {
         $this->checklistValues = $this->checklists
+            ->mapWithKeys(fn (InspectionChecklist $checklist): array => [
+                $checklist->getKey() => '',
+            ])
+            ->all();
+        $this->standardWeightValues = $this->checklists
             ->mapWithKeys(fn (InspectionChecklist $checklist): array => [
                 $checklist->getKey() => '',
             ])
