@@ -39,7 +39,7 @@ function createSweetAlertHandler() {
     return { dialogs, window };
 }
 
-test('QC confirmation keeps decimal scores and omits unnecessary zeros and duplicate recommendations', async () => {
+test('QC confirmation displays the final score and avoids unnecessary zeros and duplicate recommendations', async () => {
     const { dialogs, window } = createSweetAlertHandler();
 
     await window.confirmQcInspectionSave({
@@ -50,7 +50,8 @@ test('QC confirmation keeps decimal scores and omits unnecessary zeros and dupli
         }),
     });
 
-    assert.match(dialogs[0].html, /66,66 \/ 100/);
+    assert.match(dialogs[0].html, /<p>Skor akhir<\/p><strong>66,66 \/ 100<\/strong>/);
+    assert.doesNotMatch(dialogs[0].html, /Total bobot hasil QC|%<\/strong>/);
     assert.equal((dialogs[0].html.match(/Layak QC/g) ?? []).length, 1);
 
     await window.confirmQcInspectionSave({
@@ -61,7 +62,8 @@ test('QC confirmation keeps decimal scores and omits unnecessary zeros and dupli
         }),
     });
 
-    assert.match(dialogs[1].html, /100 \/ 100/);
+    assert.match(dialogs[1].html, /<p>Skor akhir<\/p><strong>100 \/ 100<\/strong>/);
+    assert.doesNotMatch(dialogs[1].html, /Total bobot hasil QC|%<\/strong>/);
     assert.doesNotMatch(dialogs[1].html, /100,00 \/ 100/);
     assert.equal((dialogs[1].html.match(/Lolos/g) ?? []).length, 1);
 });
