@@ -66,4 +66,14 @@ test('QC confirmation displays the final score and avoids unnecessary zeros and 
     assert.doesNotMatch(dialogs[1].html, /Total bobot hasil QC|%<\/strong>/);
     assert.doesNotMatch(dialogs[1].html, /100,00 \/ 100/);
     assert.equal((dialogs[1].html.match(/Lolos/g) ?? []).length, 1);
+
+    await window.confirmQcInspectionSave({
+        call: async () => ({
+            recommendationScore: 83.5,
+            recommendationLabel: null,
+            recommendationText: null,
+        }),
+    });
+
+    assert.match(dialogs[2].html, /<p>Skor akhir<\/p><strong>83,5 \/ 100<\/strong>/);
 });
