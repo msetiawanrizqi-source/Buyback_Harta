@@ -7643,10 +7643,13 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Input oleh QC (berat acuan produk)')
             ->assertSee('Berat Aktual')
             ->assertSee('Input oleh QC (hasil timbangan)')
-            ->assertSee('qc-weight-tolerance-fields grid grid-cols-2 items-start gap-2', false)
+            ->assertSee('space-y-1', false)
+            ->assertSee('qc-weight-tolerance-fields grid w-full min-w-0 grid-cols-2 items-start gap-2', false)
             ->assertSee('qc-weight-tolerance-field flex min-w-0 flex-col', false)
-            ->assertSee('block min-h-8 leading-4', false)
-            ->assertSee('mt-0.5 block min-h-8 font-normal leading-4', false)
+            ->assertSee('block whitespace-nowrap leading-4', false)
+            ->assertSee('mt-0 mb-0 h-8 w-full min-w-0 rounded-md', false)
+            ->assertSee('mt-0 block min-h-8 font-normal leading-4', false)
+            ->assertSee('w-full min-w-0 rounded-md', false)
             ->assertDontSee('Berat standar sistem (QR/API) belum tersedia')
             ->assertDontSee('skala manual tetap tersedia');
         $this->assertSame(
