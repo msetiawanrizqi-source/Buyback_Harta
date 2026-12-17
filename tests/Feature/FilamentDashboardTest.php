@@ -6092,6 +6092,31 @@ class FilamentDashboardTest extends TestCase
         $this->get('/admin/inspections')->assertNotFound();
     }
 
+    public function test_inspection_modal_does_not_render_total_weight_as_a_percentage(): void
+    {
+        [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'barcode',
+            'identification_code' => 'QC-WEIGHT-FOOTER',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(InspectBuyback::getUrl([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ]))
+            ->assertOk()
+            ->assertSee('qc-modal-footer', false)
+            ->assertSee('Simpan Hasil Pemeriksaan')
+            ->assertDontSee('Total bobot hasil QC')
+            ->assertDontSee('qc-modal-total-weight', false);
+    }
+
     public function test_inspection_progress_keeps_completion_inactive_after_all_items_are_inspected(): void
     {
         [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
@@ -7534,6 +7559,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Toleransi')
             ->assertSee('66,66')
             ->assertSee('Skor Akhir')
+            ->assertSee('aria-label="Skor akhir 66,66 dari 100"', false)
             ->assertSee('66,66')
             ->assertSee('Layak QC')
             ->call('saveInspection')
@@ -7543,6 +7569,11 @@ class FilamentDashboardTest extends TestCase
                 'recommendationLabel' => 'Layak QC',
                 'recommendationText' => 'Layak QC',
             ]);
+
+        $this->assertMatchesRegularExpression(
+            '/<strong class="text-3xl text-gray-950 dark:text-white">\s*66,66\s*<\/strong>/',
+            $inspection->html(),
+        );
 
         $score = $inspection->instance()->recommendationScore();
         $this->assertSame(66.66, $score);

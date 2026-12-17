@@ -512,11 +512,16 @@
             <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-900">
                 <h3 class="font-semibold text-gray-950 dark:text-white">Hasil Pemeriksaan</h3>
                 <div class="mt-4 flex flex-col items-center">
-                    @php($scoreProgress = $qcScore === null ? 0 : max(0, min(100, $qcScore)))
+                    @php
+                        $scoreProgress = $qcScore === null ? 0 : max(0, min(100, $qcScore));
+                        $formattedQcScore = $qcScore === null
+                            ? null
+                            : rtrim(rtrim(number_format($qcScore, 2, ',', '.'), '0'), ',');
+                    @endphp
                     <div
                         class="relative h-48 w-48"
                         role="img"
-                        aria-label="Skor akhir {{ $qcScore === null ? 'belum dihitung' : number_format($qcScore, 2, ',', '.') }} dari 100"
+                        aria-label="Skor akhir {{ $formattedQcScore ?? 'belum dihitung' }} dari 100"
                     >
                         <svg viewBox="0 0 100 100" class="h-full w-full -rotate-90" aria-hidden="true">
                             <circle
@@ -544,7 +549,7 @@
                         <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
                             <span class="text-xs text-gray-500">Skor Akhir</span>
                             <strong class="text-3xl text-gray-950 dark:text-white">
-                                {{ $qcScore === null ? '—' : number_format($qcScore, 2, ',', '.') }}
+                                {{ $formattedQcScore ?? '—' }}
                             </strong>
                             <span class="text-xs text-gray-500">/ 100</span>
                         </div>

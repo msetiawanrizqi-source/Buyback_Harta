@@ -820,16 +820,6 @@
 
             @if (! $this->usesCustomScalesForUi())
             <footer class="qc-modal-footer">
-                <div class="qc-modal-total-weight">
-                    <span>Total bobot hasil QC</span>
-                    <strong>
-                        @if (($totalWeightScore = $this->displayedRecommendationScore()) !== null)
-                            {{ number_format($totalWeightScore, 0, ',', '.') }}%
-                        @else
-                            Belum dihitung
-                        @endif
-                    </strong>
-                </div>
                 <x-filament::button
                     type="submit"
                     color="primary"

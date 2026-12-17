@@ -3291,23 +3291,11 @@ html::-webkit-scrollbar {
 
 .qc-modal-footer {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.6rem;
     border-top: 1px solid #e4e4e7;
     padding-top: 0.8rem;
-}
-
-.qc-modal-total-weight {
-    display: grid;
-    gap: 0.15rem;
-    color: #71717a;
-    font-size: 0.7rem;
-}
-
-.qc-modal-total-weight strong {
-    color: #27272a;
-    font-size: 0.85rem;
 }
 
 .qc-empty-state {
@@ -3667,14 +3655,6 @@ html::-webkit-scrollbar {
 .dark .qc-modal-panel,
 .dark .qc-modal-footer {
     border-color: #3f3f46;
-}
-
-.dark .qc-modal-total-weight {
-    color: #a1a1aa;
-}
-
-.dark .qc-modal-total-weight strong {
-    color: #f4f4f5;
 }
 
 .dark .qc-modal-field input,
