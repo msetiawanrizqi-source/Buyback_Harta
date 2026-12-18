@@ -825,11 +825,23 @@ class FilamentDashboardTest extends TestCase
                     ['label' => 'Ada, tetapi rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kerusakan'],
                     ['label' => 'Tidak ada', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan tidak ada'],
                 ]),
+                'scale_options' => json_encode([
+                    ['value' => 1, 'percentage' => '34.00', 'description' => 'Ada dan kondisi baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
+                    ['value' => 2, 'percentage' => '33.50', 'description' => 'Ada, tetapi rusak', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kerusakan'],
+                    ['value' => 3, 'percentage' => '0.00', 'description' => 'Tidak ada', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan tidak ada'],
+                ]),
             ]);
 
         $page
             ->call('editChecklist', $checklistId)
             ->assertSet('checklistName', 'Kondisi segel')
+            ->assertSet('weightPercentage', '35')
+            ->assertSet('scaleOptions.0.percentage', '34')
+            ->assertSet('scaleOptions.1.percentage', '33.5')
+            ->assertSet('scaleOptions.2.percentage', '0');
+        $this->assertSame(4, substr_count($page->html(), 'fi-input-wrp-suffix'));
+
+        $page
             ->assertSee('Bobot item (%)')
             ->assertSee('wire:model.live="inputType"', false)
             ->set('inputType', 'select')
@@ -886,7 +898,7 @@ class FilamentDashboardTest extends TestCase
 
         $page
             ->call('editChecklist', $checklistId)
-            ->assertSet('weightPercentage', '42.00');
+            ->assertSet('weightPercentage', '42');
 
         $page
             ->call('deactivateChecklist', $checklistId)
@@ -7067,6 +7079,11 @@ class FilamentDashboardTest extends TestCase
             'weight_percentage_snapshot' => '60.00',
             'result' => 'fail',
         ]);
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk()
+            ->assertSeeInOrder(['Total:', '40 / 100']);
+
         DB::table('inspections')
             ->where('item_id', $itemId)
             ->update(['recommendation_score' => '40.50']);
@@ -7081,7 +7098,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Berat Emas')
             ->assertSee('Bobot:')
             ->assertSee('40,00%')
-            ->assertSee('60,00%');
+            ->assertSee('60,00%')
+            ->assertSeeInOrder(['Total:', '40,5 / 100']);
     }
 
     public function test_custom_qc_configuration_is_snapshotted_for_old_and_new_inspections(): void
@@ -7199,7 +7217,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('50%');
 
         $this->assertMatchesRegularExpression(
-            '/class="qc-assessment-item-score[^"]*">\s*50,00\s*<\/td>/',
+            '/class="qc-assessment-item-score[^"]*">\s*50\s*<\/td>/',
             $oldInspectionPage->html(),
         );
         $this->assertSame(50.0, $oldInspectionPage->instance()->recommendationScore());
@@ -7733,6 +7751,10 @@ class FilamentDashboardTest extends TestCase
             'item_id' => $itemId,
             'qc_notes' => null,
         ]);
+        $this->assertMatchesRegularExpression(
+            '/class="qc-assessment-item-score[^"]*">\s*66,66\s*<\/td>/',
+            $inspection->html(),
+        );
 
         $edit = Livewire::withQueryParams([
             'transaction' => $transactionId,
@@ -7753,6 +7775,10 @@ class FilamentDashboardTest extends TestCase
 
         $editedScore = $edit->instance()->recommendationScore();
         $this->assertSame(0.0, $editedScore);
+        $this->assertMatchesRegularExpression(
+            '/class="qc-assessment-item-score[^"]*">\s*0\s*<\/td>/',
+            $edit->html(),
+        );
         $edit->call('saveInspection', 'approved', $editedScore)
             ->assertHasNoErrors();
 
@@ -7865,6 +7891,14 @@ class FilamentDashboardTest extends TestCase
         $masterChecklistList = Livewire::test(ManualInspectionChecklistPage::class)
             ->set('selectedGoldTypeId', $goldTypeId);
         $this->assertMatchesRegularExpression('/0\s*–\s*5 g/', $masterChecklistList->html());
+        $this->assertMatchesRegularExpression(
+            '/class="manual-checklist-weight-value">\s*70%\s*<\/span>/',
+            $masterChecklistList->html(),
+        );
+        $this->assertMatchesRegularExpression(
+            '/class="manual-checklist-active-scale-percentage">\s*100%\s*<\/span>/',
+            $masterChecklistList->html(),
+        );
 
         $weightChecklist->refresh();
         $this->assertSame($weightChecklistId, (int) $weightChecklist->getKey());
@@ -7954,7 +7988,7 @@ class FilamentDashboardTest extends TestCase
         $score = $inspection->instance()->recommendationScore();
         $this->assertSame(86.0, $score);
         $this->assertMatchesRegularExpression(
-            '/class="qc-assessment-item-score[^"]*">\s*56,00\s*<\/td>/',
+            '/class="qc-assessment-item-score[^"]*">\s*56\s*<\/td>/',
             $inspection->html(),
         );
         $inspection->assertSee('Skor per item = (Bobot × Persentase Nilai) / 100.');

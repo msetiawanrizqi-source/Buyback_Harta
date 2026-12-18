@@ -376,7 +376,7 @@
                                     @endif
                                 </td>
                                 <td class="qc-assessment-item-score px-1.5 py-1.5 text-center font-semibold text-gray-950 dark:text-white">
-                                    {{ $itemScore === null ? '—' : number_format($itemScore, 2, ',', '.') }}
+                                    {{ $itemScore === null ? '—' : rtrim(rtrim(number_format($itemScore, 2, ',', '.'), '0'), ',') }}
                                 </td>
                             </tr>
                         @endforeach

@@ -260,7 +260,7 @@
                                                     <strong>
                                                         Total:
                                                         {{ is_numeric($item->inspection->recommendation_score)
-                                                            ? number_format((float) $item->inspection->recommendation_score, 2, ',', '.').' / 100'
+                                                            ? rtrim(rtrim(number_format((float) $item->inspection->recommendation_score, 2, ',', '.'), '0'), ',').' / 100'
                                                             : '—' }}
                                                     </strong>
                                                 </div>

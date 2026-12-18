@@ -169,6 +169,7 @@
                                             :disabled="! $weightPercentageEnabled"
                                             :required="$weightPercentageEnabled"
                                         />
+                                        <x-slot name="suffix">%</x-slot>
                                     </x-filament::input.wrapper>
                                     @error('weightPercentage')
                                         <span class="manual-checklist-field-error">{{ $message }}</span>
@@ -300,6 +301,7 @@
                                                                 step="0.01"
                                                                 placeholder="0.00"
                                                             />
+                                                            <x-slot name="suffix">%</x-slot>
                                                         </x-filament::input.wrapper>
                                                         @error("scaleOptions.{$index}.percentage")
                                                             <span class="manual-checklist-field-error">{{ $message }}</span>
@@ -401,7 +403,7 @@
                                         </th>
                                         <td>
                                             <span class="manual-checklist-weight-value">
-                                                {{ is_numeric($checklist->weight_percentage) ? number_format((float) $checklist->weight_percentage, 2, ',', '.').'%' : 'Tidak masuk skor' }}
+                                                {{ is_numeric($checklist->weight_percentage) ? rtrim(rtrim(number_format((float) $checklist->weight_percentage, 2, ',', '.'), '0'), ',').'%' : 'Tidak masuk skor' }}
                                             </span>
                                         </td>
                                         <td>
@@ -412,7 +414,7 @@
                                                             {{ $option['value'] }}
                                                         </span>
                                                         <span class="manual-checklist-active-scale-percentage">
-                                                            {{ number_format((float) $option['percentage'], 2, ',', '.') }}%
+                                                            {{ rtrim(rtrim(number_format((float) $option['percentage'], 2, ',', '.'), '0'), ',') }}%
                                                         </span>
                                                         <span class="manual-checklist-active-scale-description">{{ $option['description'] }}</span>
                                                         @if ($checklist->hasWeightToleranceOptions())

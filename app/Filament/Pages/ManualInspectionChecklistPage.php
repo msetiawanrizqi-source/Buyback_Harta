@@ -176,8 +176,11 @@ class ManualInspectionChecklistPage extends Page
             : ($checklist->input_type === 'checkbox' ? 'select' : $checklist->input_type);
         $this->description = $checklist->description ?? '';
         $this->isRequired = (bool) $checklist->is_required;
-        $this->weightPercentage = $checklist->weight_percentage
+        $weightPercentage = $checklist->weight_percentage
             ?? $this->maximumPassingResponseWeight($checklist->response_options ?? []);
+        $this->weightPercentage = is_numeric($weightPercentage)
+            ? $this->formatPercentageForForm($weightPercentage)
+            : null;
         $this->weightPercentageEnabled = $this->inputType === 'number'
             ? $checklist->weight_percentage !== null
             : is_numeric($this->weightPercentage) && (float) $this->weightPercentage > 0;
@@ -719,6 +722,7 @@ class ManualInspectionChecklistPage extends Page
         return array_map(
             fn (array $option): array => [
                 ...$option,
+                'percentage' => $this->formatPercentageForForm($option['percentage']),
                 'minimum_difference' => is_numeric($option['minimum_difference'] ?? null)
                     ? rtrim(rtrim(number_format((float) $option['minimum_difference'], 3, '.', ''), '0'), '.')
                     : '',
@@ -728,6 +732,11 @@ class ManualInspectionChecklistPage extends Page
             ],
             $options,
         );
+    }
+
+    private function formatPercentageForForm(string|int|float $percentage): string
+    {
+        return rtrim(rtrim(number_format((float) $percentage, 2, '.', ''), '0'), '.');
     }
 
     /**
