@@ -178,6 +178,7 @@
                             </div>
                         </section>
 
+                    @if ($inputType !== 'number' || $weightPercentageEnabled || count($scaleOptions) > 1)
                         <section class="manual-checklist-form-block manual-checklist-scale-block" aria-labelledby="checklist-scale-heading">
                             <div class="manual-checklist-option-header">
                                 <div>
@@ -326,7 +327,7 @@
                                                     </label>
                                                 </td>
                                                 <td>
-                                                    @if (count($scaleOptions) > 2)
+                                                    @if (count($scaleOptions) > ($inputType === 'number' && ! $weightPercentageEnabled ? 1 : 2))
                                                         <x-filament::icon-button
                                                             type="button"
                                                             color="danger"
@@ -351,6 +352,7 @@
                                 </table>
                             </div>
                         </section>
+                    @endif
 
                         <div class="manual-checklist-form-footer">
                             <x-filament::button type="submit" icon="heroicon-m-check">
@@ -404,25 +406,27 @@
                                             </span>
                                         </td>
                                         <td>
-                                            <div class="manual-checklist-active-scales">
-                                                @foreach ($checklist->scaleOptionsForScoring() as $option)
-                                                    <div class="manual-checklist-active-scale">
-                                                        <span class="manual-checklist-active-scale-number" aria-label="Level {{ $option['value'] }}">
-                                                            {{ $option['value'] }}
-                                                        </span>
-                                                        <span class="manual-checklist-active-scale-percentage">
-                                                            {{ rtrim(rtrim(number_format((float) $option['percentage'], 2, ',', '.'), '0'), ',') }}%
-                                                        </span>
-                                                        <span class="manual-checklist-active-scale-description">{{ $option['description'] }}</span>
-                                                        @if ($checklist->hasWeightToleranceOptions())
-                                                            <small>
-                                                                {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $option['minimum_difference']) }}
-                                                                – {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $option['maximum_difference']) }} g
-                                                            </small>
-                                                        @endif
-                                                    </div>
-                                                @endforeach
-                                            </div>
+                                            @if ($checklist->input_type !== 'number' || (is_numeric($checklist->weight_percentage) && (float) $checklist->weight_percentage > 0))
+                                                <div class="manual-checklist-active-scales">
+                                                    @foreach ($checklist->scaleOptionsForScoring() as $option)
+                                                        <div class="manual-checklist-active-scale">
+                                                            <span class="manual-checklist-active-scale-number" aria-label="Level {{ $option['value'] }}">
+                                                                {{ $option['value'] }}
+                                                            </span>
+                                                            <span class="manual-checklist-active-scale-percentage">
+                                                                {{ rtrim(rtrim(number_format((float) $option['percentage'], 2, ',', '.'), '0'), ',') }}%
+                                                            </span>
+                                                            <span class="manual-checklist-active-scale-description">{{ $option['description'] }}</span>
+                                                            @if ($checklist->hasWeightToleranceOptions())
+                                                                <small>
+                                                                    {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $option['minimum_difference']) }}
+                                                                    – {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $option['maximum_difference']) }} g
+                                                                </small>
+                                                            @endif
+                                                        </div>
+                                                    @endforeach
+                                                </div>
+                                            @endif
                                         </td>
                                         <td>
                                             <x-filament::badge :color="$checklist->is_required ? 'warning' : 'gray'">

@@ -971,7 +971,8 @@ class FilamentDashboardTest extends TestCase
             ->set('checklistName', 'Hasil ukur tambahan')
             ->assertSet('weightPercentageEnabled', true)
             ->set('weightPercentageEnabled', false)
-            ->assertSet('weightPercentage', null);
+            ->assertSet('weightPercentage', null)
+            ->assertSee('Skala Penilaian');
 
         $page->assertSee('id="checklist-weight-percentage"', false);
 
@@ -988,14 +989,34 @@ class FilamentDashboardTest extends TestCase
 
         DB::table('inspection_checklists')
             ->where('checklist_id', $checklistId)
+            ->update(['weight_percentage' => '0.00']);
+
+        $page
+            ->call('editChecklist', $checklistId)
+            ->assertSet('weightPercentageEnabled', false)
+            ->assertSet('weightPercentage', null)
+            ->assertSee('Skala Penilaian')
+            ->assertSee('removeScaleOption(0)', false)
+            ->call('saveChecklist')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $checklistId,
+            'weight_percentage' => null,
+        ]);
+
+        DB::table('inspection_checklists')
+            ->where('checklist_id', $checklistId)
             ->update(['weight_percentage' => '25.00']);
 
         $page
             ->call('editChecklist', $checklistId)
             ->assertSet('weightPercentageEnabled', true)
-            ->assertSet('weightPercentage', '25.00')
+            ->assertSet('weightPercentage', '25')
+            ->assertSee('Skala Penilaian')
             ->set('weightPercentageEnabled', false)
             ->assertSet('weightPercentage', null)
+            ->assertSee('Skala Penilaian')
             ->call('saveChecklist')
             ->assertHasNoErrors();
 
@@ -1029,6 +1050,42 @@ class FilamentDashboardTest extends TestCase
             'checklist_id' => $checklistId,
             'weight_percentage' => '25.00',
         ]);
+    }
+
+    public function test_unscored_number_checklist_can_remove_scale_to_one_and_hide_the_section(): void
+    {
+        $this->actingAs($this->createUser('active'));
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Ring',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $page = Livewire::test(ManualInspectionChecklistPage::class)
+            ->set('selectedGoldTypeId', $goldTypeId)
+            ->call('startCreating')
+            ->set('inputType', 'number')
+            ->set('checklistName', 'kode EMA')
+            ->set('weightPercentageEnabled', false)
+            ->set('scaleOptions', array_slice(InspectionChecklist::defaultScaleOptions(), 0, 2))
+            ->assertSee('Skala Penilaian')
+            ->assertSee('wire:click="removeScaleOption(0)"', false)
+            ->call('removeScaleOption', 0)
+            ->assertSet('scaleOptions.0.value', 2)
+            ->assertDontSee('Skala Penilaian')
+            ->call('saveChecklist')
+            ->assertHasNoErrors()
+            ->assertDontSee('manual-checklist-active-scales', false);
+
+        $checklist = InspectionChecklist::query()
+            ->where('gold_type_id', $goldTypeId)
+            ->where('checklist_name', 'kode EMA')
+            ->firstOrFail();
+
+        $this->assertNull($checklist->weight_percentage);
+        $this->assertCount(1, $checklist->scale_options);
     }
 
     public function test_qc_recommendations_can_be_created_updated_validated_and_deleted(): void

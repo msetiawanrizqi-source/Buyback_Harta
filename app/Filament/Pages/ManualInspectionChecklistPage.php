@@ -181,9 +181,11 @@ class ManualInspectionChecklistPage extends Page
         $this->weightPercentage = is_numeric($weightPercentage)
             ? $this->formatPercentageForForm($weightPercentage)
             : null;
-        $this->weightPercentageEnabled = $this->inputType === 'number'
-            ? $checklist->weight_percentage !== null
-            : is_numeric($this->weightPercentage) && (float) $this->weightPercentage > 0;
+        $this->weightPercentageEnabled = is_numeric($this->weightPercentage)
+            && (float) $this->weightPercentage > 0;
+        if ($this->inputType === 'number' && ! $this->weightPercentageEnabled) {
+            $this->weightPercentage = null;
+        }
         $this->responseOptions = $checklist->response_options ?? [];
         if ($this->inputType === 'select' && $this->responseOptions === []) {
             $this->responseOptions = array_map(
@@ -284,7 +286,8 @@ class ManualInspectionChecklistPage extends Page
     {
         abort_unless($this->canManageInspectionChecklists(), 403);
         abort_unless(array_key_exists($index, $this->scaleOptions), 404);
-        abort_unless(count($this->scaleOptions) > 2, 422);
+        $minimumScaleOptions = $this->inputType === 'number' && ! $this->weightPercentageEnabled ? 1 : 2;
+        abort_unless(count($this->scaleOptions) > $minimumScaleOptions, 422);
 
         unset($this->scaleOptions[$index]);
         $this->scaleOptions = array_values($this->scaleOptions);
@@ -309,6 +312,7 @@ class ManualInspectionChecklistPage extends Page
             return;
         }
         $isWeightChecklist = mb_strtolower(trim($this->checklistName)) === 'berat emas';
+        $minimumScaleOptions = $this->inputType === 'number' && ! $this->weightPercentageEnabled ? 1 : 2;
         $validationRules = [
             'checklistName' => ['required', 'string', 'max:150'],
             'inputType' => ['required', 'in:number,select'],
@@ -325,7 +329,7 @@ class ManualInspectionChecklistPage extends Page
             ],
             'scaleOptions' => [
                 'array',
-                'min:2',
+                'min:'.$minimumScaleOptions,
                 'max:10',
             ],
             'scaleOptions.*.value' => [
@@ -384,7 +388,7 @@ class ManualInspectionChecklistPage extends Page
             'weightPercentage.min' => 'Bobot tidak boleh kurang dari 0%.',
             'weightPercentage.max' => 'Bobot maksimal 100%.',
             'weightPercentage.decimal' => 'Bobot maksimal menggunakan dua angka desimal.',
-            'scaleOptions.min' => 'Skala penilaian harus memiliki minimal dua level.',
+            'scaleOptions.min' => 'Skala penilaian harus memiliki minimal '.$minimumScaleOptions.' level.',
             'scaleOptions.max' => 'Skala penilaian maksimal sepuluh level.',
             'scaleOptions.*.percentage.required' => 'Persentase setiap level wajib diisi.',
             'scaleOptions.*.percentage.numeric' => 'Persentase level harus berupa angka.',
@@ -433,7 +437,7 @@ class ManualInspectionChecklistPage extends Page
                 'max:100',
                 'decimal:0,2',
             ],
-            'scaleOptions' => ['required', 'array', 'min:2', 'max:10'],
+            'scaleOptions' => ['required', 'array', 'min:'.$minimumScaleOptions, 'max:10'],
             'scaleOptions.*.percentage' => ['required', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
         ]);
 
