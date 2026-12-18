@@ -397,9 +397,6 @@
                                             @if ($checklist->description)
                                                 <small>{{ $checklist->description }}</small>
                                             @endif
-                                            @if (! $checklist->canBeDeleted())
-                                                <small>Sudah digunakan; item tidak dapat dihapus.</small>
-                                            @endif
                                         </th>
                                         <td>
                                             <span class="manual-checklist-weight-value">
@@ -454,18 +451,6 @@
                                                 >
                                                     Nonaktifkan
                                                 </x-filament::button>
-                                                @if ($checklist->canBeDeleted())
-                                                    <x-filament::button
-                                                        type="button"
-                                                        color="danger"
-                                                        outlined
-                                                        size="sm"
-                                                        icon="heroicon-m-trash"
-                                                        x-on:click="confirmChecklistDelete($wire, {{ $checklist->getKey() }})"
-                                                    >
-                                                        Hapus
-                                                    </x-filament::button>
-                                                @endif
                                             </div>
                                         </td>
                                     </tr>
@@ -501,9 +486,6 @@
                                     @if ($checklist->description)
                                         <p class="manual-checklist-row-description">{{ $checklist->description }}</p>
                                     @endif
-                                    @if (! $checklist->canBeDeleted())
-                                        <p class="manual-checklist-row-description">Sudah digunakan; item tidak dapat dihapus.</p>
-                                    @endif
                                 </div>
                                 <div class="manual-checklist-row-actions">
                                     <x-filament::button
@@ -526,18 +508,6 @@
                                     >
                                         Aktifkan kembali
                                     </x-filament::button>
-                                    @if ($checklist->canBeDeleted())
-                                        <x-filament::button
-                                            type="button"
-                                            color="danger"
-                                            outlined
-                                            size="sm"
-                                            icon="heroicon-m-trash"
-                                            x-on:click="confirmChecklistDelete($wire, {{ $checklist->getKey() }})"
-                                        >
-                                            Hapus
-                                        </x-filament::button>
-                                    @endif
                                 </div>
                             </article>
                         @endforeach

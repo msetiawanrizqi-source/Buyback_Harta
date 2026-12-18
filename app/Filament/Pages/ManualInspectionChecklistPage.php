@@ -657,27 +657,6 @@ class ManualInspectionChecklistPage extends Page
         );
     }
 
-    public function deleteChecklist(int $checklistId): void
-    {
-        abort_unless($this->canManageInspectionChecklists(), 403);
-
-        $checklist = InspectionChecklist::query()
-            ->where('gold_type_id', $this->selectedGoldTypeId())
-            ->findOrFail($checklistId);
-        $checklist->delete();
-
-        if ($this->editingChecklistId === $checklistId) {
-            $this->resetForm();
-        }
-
-        $this->dispatch(
-            'sweet-alert',
-            icon: 'success',
-            title: 'Pemeriksaan dihapus',
-            text: 'Checklist yang belum digunakan sudah dihapus.',
-        );
-    }
-
     protected function selectedGoldTypeId(): int
     {
         $this->validate([

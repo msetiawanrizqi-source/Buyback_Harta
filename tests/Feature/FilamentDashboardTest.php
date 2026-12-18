@@ -489,7 +489,8 @@ class FilamentDashboardTest extends TestCase
         Livewire::test(ListPartners::class)
             ->assertTableActionHidden('delete', $mappingWithUsage);
         Livewire::test(ManualInspectionChecklistPage::class)
-            ->assertSee('Sudah digunakan; item tidak dapat dihapus.')
+            ->assertSee('Nonaktifkan')
+            ->assertDontSee('Hapus')
             ->assertDontSee('confirmChecklistDelete($wire, '.$checklist->getKey().')', false);
         Livewire::test(InspectionRecommendationsPage::class)
             ->assertSee('Sudah digunakan; tidak dapat dihapus')
@@ -800,6 +801,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Kondisi segel')
             ->assertSee('Pastikan segel tertutup')
             ->assertSee('confirmChecklistDeactivation', false)
+            ->assertDontSee('confirmChecklistDelete', false)
+            ->assertDontSee('Hapus')
             ->assertDontSee('wire:confirm', false)
             ->assertSee('dark:bg-gray-900', false);
 
