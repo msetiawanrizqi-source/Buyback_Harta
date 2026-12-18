@@ -2612,6 +2612,21 @@ html::-webkit-scrollbar {
     grid-template-columns: minmax(0, 1fr);
 }
 
+.qc-weight-actual-warning {
+    margin: 0;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid #f59e0b;
+    border-radius: 0.375rem;
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.dark .qc-weight-actual-warning {
+    border-color: #b45309;
+    background: #713f12;
+    color: #fde68a;
+}
+
 .qc-weight-tolerance-result > span {
     max-width: 100%;
     overflow-wrap: anywhere;

@@ -7645,6 +7645,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Input oleh QC (hasil timbangan)')
             ->assertSee('space-y-1', false)
             ->assertSee('qc-weight-tolerance-fields grid w-full min-w-0 grid-cols-2 items-start gap-2', false)
+            ->assertSee('wire:model.live.debounce.300ms="standardWeightValues.'.$weightChecklistId.'"', false)
+            ->assertSee('wire:model.live.debounce.300ms="checklistValues.'.$weightChecklistId.'"', false)
             ->assertSee('qc-weight-tolerance-field flex min-w-0 flex-col', false)
             ->assertSee('block whitespace-nowrap leading-4', false)
             ->assertSee('mt-0 mb-0 h-8 w-full min-w-0 rounded-md', false)
@@ -7676,6 +7678,7 @@ class FilamentDashboardTest extends TestCase
             ->set("checklistValues.{$weightChecklistId}", '125.000')
             ->assertSet("scaleValues.{$weightChecklistId}", 1)
             ->assertSee('0 g')
+            ->assertDontSee('Berat aktual melebihi berat standar')
             ->assertSee('66,66')
             ->set("checklistValues.{$weightChecklistId}", '124.500')
             ->set("checklistValues.{$bullionChecklistId}", 'present')
@@ -7761,6 +7764,43 @@ class FilamentDashboardTest extends TestCase
             'tolerance_minimum_snapshot' => '0.501',
             'tolerance_maximum_snapshot' => '10.000',
             'scale_value_snapshot' => 2,
+            'scale_percentage_snapshot' => '0.00',
+            'score_snapshot' => '0.0000',
+        ]);
+        $this->assertDatabaseHas('inspections', [
+            'item_id' => $itemId,
+            'qc_notes' => null,
+        ]);
+
+        $edit
+            ->set("standardWeightValues.{$weightChecklistId}", '1000')
+            ->set("checklistValues.{$weightChecklistId}", '10000')
+            ->assertSet("standardWeightValues.{$weightChecklistId}", '1000')
+            ->assertSet("checklistValues.{$weightChecklistId}", '10000')
+            ->assertSet("scaleValues.{$weightChecklistId}", 0)
+            ->assertSee('9.000 g')
+            ->assertSee('qc-weight-actual-warning', false)
+            ->assertSee('Berat aktual melebihi berat standar sebesar 9.000 g.')
+            ->assertDontSee('Selisih berat:')
+            ->assertDontSee('Di luar toleransi')
+            ->assertDontSee('Di luar rentang toleransi master')
+            ->assertSee('0,00');
+
+        $largeDifferenceScore = $edit->instance()->recommendationScore();
+        $this->assertSame(0.0, $largeDifferenceScore);
+        $edit->call('saveInspection')
+            ->assertHasNoErrors()
+            ->call('saveInspection', 'approved', $largeDifferenceScore)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('inspection_details', [
+            'checklist_id' => $weightChecklistId,
+            'standard_weight_snapshot' => '1000.000',
+            'manual_value' => '10000.000',
+            'weight_difference_snapshot' => '9000.000',
+            'tolerance_minimum_snapshot' => null,
+            'tolerance_maximum_snapshot' => null,
+            'scale_value_snapshot' => 0,
             'scale_percentage_snapshot' => '0.00',
             'score_snapshot' => '0.0000',
         ]);

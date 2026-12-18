@@ -153,6 +153,10 @@
                                     : null;
                                 $isWeightToleranceChecklist = $hasWeightToleranceMaster
                                     && $this->usesWeightToleranceMeasurement($checklist);
+                                $actualWeight = $checklistValues[$checklistId] ?? null;
+                                $actualWeightExceedsStandard = $standardWeight !== null
+                                    && is_numeric($actualWeight)
+                                    && (float) $actualWeight > $standardWeight;
                                 $weightDifference = $isWeightToleranceChecklist
                                     ? $this->weightDifferenceForChecklist($checklist)
                                     : null;
@@ -226,7 +230,7 @@
                                                         <input
                                                             class="mt-0 mb-0 h-8 w-full min-w-0 rounded-md border border-gray-300 bg-white px-2 text-xs text-gray-950 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                                                             type="number"
-                                                            wire:model.live="standardWeightValues.{{ $checklistId }}"
+                                                            wire:model.live.debounce.300ms="standardWeightValues.{{ $checklistId }}"
                                                             min="0.001"
                                                             max="999999999.999"
                                                             step="0.001"
@@ -252,7 +256,7 @@
                                                     <input
                                                         class="mt-0 mb-0 h-8 w-full min-w-0 rounded-md border border-gray-300 bg-white px-2 text-xs text-gray-950 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                                                         type="number"
-                                                        wire:model.live="checklistValues.{{ $checklistId }}"
+                                                        wire:model.live.debounce.300ms="checklistValues.{{ $checklistId }}"
                                                         min="0.001"
                                                         max="999999999.999"
                                                         step="0.001"
@@ -270,40 +274,47 @@
                                                 </label>
                                             </div>
                                             <div class="qc-weight-tolerance-summary rounded-md border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs dark:border-gray-700 dark:bg-gray-800">
-                                                <div class="qc-weight-tolerance-difference">
-                                                    <span class="font-medium text-gray-600 dark:text-gray-300">Selisih berat:</span>
-                                                    <strong class="text-gray-950 dark:text-white">
-                                                        {{ $weightDifference !== null ? \App\Filament\Widgets\WeightDiscrepancies::formatWeight($weightDifference).' g' : '—' }}
-                                                    </strong>
-                                                </div>
-                                                <div class="qc-weight-tolerance-result">
-                                                    @if ($standardWeight === null)
-                                                        <p class="text-gray-500 dark:text-gray-400">Masukkan Berat Standar dan Berat Aktual untuk mencocokkan toleransi secara otomatis.</p>
-                                                    @elseif ($selectedScale)
-                                                        <span @class([
-                                                            'inline-flex rounded-full px-2 py-0.5 font-semibold',
-                                                            'bg-success-100 text-success-800 dark:bg-success-900 dark:text-success-200' => $selectedScale['result'] === 'pass',
-                                                            'bg-danger-100 text-danger-800 dark:bg-danger-900 dark:text-danger-200' => $selectedScale['result'] === 'fail',
-                                                        ])>
-                                                            {{ $selectedScale['description'] }}
-                                                        </span>
-                                                        @if (isset($selectedScale['minimum_difference'], $selectedScale['maximum_difference']))
-                                                            <span class="qc-weight-tolerance-range text-gray-500 dark:text-gray-400">
-                                                                Toleransi
-                                                                {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $selectedScale['minimum_difference']) }}
-                                                                – {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $selectedScale['maximum_difference']) }} g
+                                                @if ($actualWeightExceedsStandard)
+                                                    <p class="qc-weight-actual-warning" role="status">
+                                                        Berat aktual melebihi berat standar sebesar {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $actualWeight - $standardWeight) }} g.
+                                                    </p>
+                                                @endif
+                                                @if (! $actualWeightExceedsStandard)
+                                                    <div class="qc-weight-tolerance-difference">
+                                                        <span class="font-medium text-gray-600 dark:text-gray-300">Selisih berat:</span>
+                                                        <strong class="text-gray-950 dark:text-white">
+                                                            {{ $weightDifference !== null ? \App\Filament\Widgets\WeightDiscrepancies::formatWeight($weightDifference).' g' : '—' }}
+                                                        </strong>
+                                                    </div>
+                                                    <div class="qc-weight-tolerance-result">
+                                                        @if ($standardWeight === null)
+                                                            <p class="text-gray-500 dark:text-gray-400">Masukkan Berat Standar dan Berat Aktual untuk mencocokkan toleransi secara otomatis.</p>
+                                                        @elseif ($selectedScale)
+                                                            <span @class([
+                                                                'inline-flex rounded-full px-2 py-0.5 font-semibold',
+                                                                'bg-success-100 text-success-800 dark:bg-success-900 dark:text-success-200' => $selectedScale['result'] === 'pass',
+                                                                'bg-danger-100 text-danger-800 dark:bg-danger-900 dark:text-danger-200' => $selectedScale['result'] === 'fail',
+                                                            ])>
+                                                                {{ $selectedScale['description'] }}
                                                             </span>
+                                                            @if (isset($selectedScale['minimum_difference'], $selectedScale['maximum_difference']))
+                                                                <span class="qc-weight-tolerance-range text-gray-500 dark:text-gray-400">
+                                                                    Toleransi
+                                                                    {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $selectedScale['minimum_difference']) }}
+                                                                    – {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $selectedScale['maximum_difference']) }} g
+                                                                </span>
+                                                            @else
+                                                                <span class="qc-weight-tolerance-range text-gray-500 dark:text-gray-400">
+                                                                    Di luar rentang toleransi master
+                                                                </span>
+                                                            @endif
+                                                        @elseif (filled($checklistValues[$checklistId] ?? null))
+                                                            <p class="text-danger-700 dark:text-danger-300">Selisih tidak termasuk rentang toleransi master.</p>
                                                         @else
-                                                            <span class="qc-weight-tolerance-range text-gray-500 dark:text-gray-400">
-                                                                Di luar rentang toleransi master
-                                                            </span>
+                                                            <p class="text-gray-500 dark:text-gray-400">Masukkan berat aktual untuk mencocokkan toleransi secara otomatis.</p>
                                                         @endif
-                                                    @elseif (filled($checklistValues[$checklistId] ?? null))
-                                                        <p class="text-danger-700 dark:text-danger-300">Selisih tidak termasuk rentang toleransi master.</p>
-                                                    @else
-                                                        <p class="text-gray-500 dark:text-gray-400">Masukkan berat aktual untuk mencocokkan toleransi secara otomatis.</p>
-                                                    @endif
-                                                </div>
+                                                    </div>
+                                                @endif
                                             </div>
                                         </div>
                                     @else
