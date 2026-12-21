@@ -17,6 +17,7 @@ use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransacti
 use App\Filament\Resources\ChannelResource\Pages\CreateChannel;
 use App\Filament\Resources\ChannelResource\Pages\ListChannels;
 use App\Filament\Resources\DepartmentResource\Pages\CreateDepartment;
+use App\Filament\Resources\DepartmentResource\Pages\ListDepartments;
 use App\Filament\Resources\GoldTypeResource\Pages\CreateGoldType;
 use App\Filament\Resources\GoldTypeResource\Pages\ListGoldTypes;
 use App\Filament\Resources\PartnerResource\Pages\CreatePartner;
@@ -108,6 +109,16 @@ class FilamentDashboardTest extends TestCase
 
         $this->get('/admin/users')->assertOk()->assertSee('Pengguna');
         $this->get('/admin/departments')->assertOk()->assertSee('Departemen');
+
+        Livewire::test(ListUsers::class)
+            ->assertCanSeeTableRecords([$user])
+            ->assertTableActionDoesNotExist('view')
+            ->assertTableActionDoesNotExist('delete')
+            ->assertTableActionExists('edit');
+        Livewire::test(ListDepartments::class)
+            ->assertCanSeeTableRecords([$user->department])
+            ->assertTableActionDoesNotExist('view')
+            ->assertTableActionExists('edit');
     }
 
     public function test_default_user_avatar_uses_hartadinata_brand_colors(): void
@@ -1052,6 +1063,59 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Nama pemeriksaan sudah pernah digunakan untuk jenis emas ini.');
 
         $this->assertDatabaseCount('inspection_checklists', 1);
+    }
+
+    public function test_checklist_manager_rejects_active_weights_above_100_percent(): void
+    {
+        $this->actingAs($this->createUser('active'));
+        $goldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Ring',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        DB::table('inspection_checklists')->insert([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Bobot pertama',
+            'input_type' => 'number',
+            'weight_percentage' => '50.00',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $page = Livewire::test(ManualInspectionChecklistPage::class)
+            ->set('selectedGoldTypeId', $goldTypeId)
+            ->call('startCreating')
+            ->set('inputType', 'number')
+            ->set('checklistName', 'Bobot kedua')
+            ->set('weightPercentageEnabled', true)
+            ->set('weightPercentage', '55')
+            ->call('saveChecklist')
+            ->assertHasErrors('weightPercentage')
+            ->assertSee('Total bobot item aktif tidak boleh melebihi 100%.');
+
+        $this->assertDatabaseCount('inspection_checklists', 1);
+
+        $page
+            ->call('startCreating')
+            ->set('inputType', 'number')
+            ->set('checklistName', 'Bobot kedua')
+            ->set('weightPercentageEnabled', true)
+            ->set('weightPercentage', '50')
+            ->call('saveChecklist')
+            ->assertHasNoErrors();
+
+        $this->assertSame(
+            100.0,
+            (float) DB::table('inspection_checklists')
+                ->where('gold_type_id', $goldTypeId)
+                ->where('status', 'active')
+                ->sum('weight_percentage'),
+        );
     }
 
     public function test_number_checklist_percentage_can_be_disabled_and_is_required_when_enabled(): void
@@ -5256,6 +5320,14 @@ class FilamentDashboardTest extends TestCase
             ->assertTableColumnStateSet(
                 'partners',
                 ['Managed Partner · Nonaktif', 'Second Managed Partner · Aktif'],
+                record: $updatedOperationsMapping,
+            );
+        Livewire::test(ListPartners::class)
+            ->filterTable('status', 'inactive')
+            ->assertCountTableRecords(1)
+            ->assertTableColumnStateSet(
+                'partners',
+                ['Managed Partner · Nonaktif'],
                 record: $updatedOperationsMapping,
             );
 

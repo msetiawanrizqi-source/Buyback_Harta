@@ -11,9 +11,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
-use Filament\Tables\Actions\DeleteAction;
 use Filament\Tables\Actions\EditAction;
-use Filament\Tables\Actions\ViewAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -123,11 +121,7 @@ class UserResource extends Resource
                     ]),
             ])
             ->actions([
-                ViewAction::make(),
                 EditAction::make(),
-                DeleteAction::make()
-                    ->visible(fn (User $record): bool => (int) $record->buyback_transactions_count === 0
-                        && (int) $record->inspections_count === 0),
             ]);
     }
 

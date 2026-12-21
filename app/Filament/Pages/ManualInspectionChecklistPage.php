@@ -564,13 +564,40 @@ class ManualInspectionChecklistPage extends Page
             return;
         }
 
-        DB::transaction(function () use ($goldTypeId, $usesLegacyResponseOptions, $isWeightChecklist): void {
+        $weightLimitExceeded = DB::transaction(function () use ($goldTypeId, $usesLegacyResponseOptions, $isWeightChecklist): bool {
+            GoldType::query()
+                ->whereKey($goldTypeId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
             $checklist = $this->editingChecklistId === null
                 ? new InspectionChecklist
                 : InspectionChecklist::query()
                     ->where('gold_type_id', $goldTypeId)
+                    ->lockForUpdate()
                     ->findOrFail($this->editingChecklistId);
             $status = $checklist->exists ? $checklist->status : 'active';
+            $activeWeightsQuery = InspectionChecklist::query()
+                ->where('gold_type_id', $goldTypeId)
+                ->where('status', 'active')
+                ->when(
+                    $checklist->exists,
+                    fn ($query) => $query->where('checklist_id', '!=', $checklist->getKey()),
+                );
+            $activeWeightHundredths = $activeWeightsQuery
+                ->lockForUpdate()
+                ->get(['weight_percentage'])
+                ->sum(fn (InspectionChecklist $activeChecklist): int => (int) round(
+                    (float) $activeChecklist->weight_percentage * 100,
+                ));
+
+            if ($status === 'active' && $this->weightPercentageEnabled) {
+                $activeWeightHundredths += (int) round((float) $this->weightPercentage * 100);
+            }
+
+            if ($activeWeightHundredths > 10000) {
+                return true;
+            }
 
             $attributes = [
                 'gold_type_id' => $goldTypeId,
@@ -655,7 +682,15 @@ class ManualInspectionChecklistPage extends Page
 
             $checklist->fill($attributes);
             $checklist->save();
+
+            return false;
         });
+
+        if ($weightLimitExceeded) {
+            $this->addError('weightPercentage', 'Total bobot item aktif tidak boleh melebihi 100%.');
+
+            return;
+        }
 
         $this->dispatch(
             'sweet-alert',

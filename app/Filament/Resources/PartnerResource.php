@@ -16,6 +16,7 @@ use Filament\Resources\Resource;
 use Filament\Tables\Actions\DeleteAction;
 use Filament\Tables\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -244,12 +245,18 @@ class PartnerResource extends Resource
                     ->sortable(),
                 TextColumn::make('partners')
                     ->label('Partner (Channel)')
-                    ->state(fn (ChannelDepartment $record): array => $record->department->channels
-                        ->sortBy('channel_id')
-                        ->map(fn (Channel $channel): string => $channel->channel_name.' · '.(
-                            $channel->pivot->status === 'active' ? 'Aktif' : 'Nonaktif'
-                        ))
-                        ->all())
+                    ->state(function (ChannelDepartment $record, HasTable $livewire): array {
+                        $statusFilter = $livewire->getTableFilterState('status')['value'] ?? null;
+
+                        return $record->department->channels
+                            ->filter(fn (Channel $channel): bool => blank($statusFilter)
+                                || $channel->pivot->status === $statusFilter)
+                            ->sortBy('channel_id')
+                            ->map(fn (Channel $channel): string => $channel->channel_name.' · '.(
+                                $channel->pivot->status === 'active' ? 'Aktif' : 'Nonaktif'
+                            ))
+                            ->all();
+                    })
                     ->badge()
                     ->color(fn (string $state): string => str_ends_with($state, ' · Aktif') ? 'success' : 'gray')
                     ->searchable(query: fn (Builder $query, string $search): Builder => $query
