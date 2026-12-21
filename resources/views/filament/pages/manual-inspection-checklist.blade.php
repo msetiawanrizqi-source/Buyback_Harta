@@ -169,7 +169,6 @@
                                             :disabled="! $weightPercentageEnabled"
                                             :required="$weightPercentageEnabled"
                                         />
-                                        <x-slot name="suffix">%</x-slot>
                                     </x-filament::input.wrapper>
                                     @error('weightPercentage')
                                         <span class="manual-checklist-field-error">{{ $message }}</span>
@@ -178,7 +177,6 @@
                             </div>
                         </section>
 
-                    @if ($inputType !== 'number' || $weightPercentageEnabled || count($scaleOptions) > 1)
                         <section class="manual-checklist-form-block manual-checklist-scale-block" aria-labelledby="checklist-scale-heading">
                             <div class="manual-checklist-option-header">
                                 <div>
@@ -302,7 +300,6 @@
                                                                 step="0.01"
                                                                 placeholder="0.00"
                                                             />
-                                                            <x-slot name="suffix">%</x-slot>
                                                         </x-filament::input.wrapper>
                                                         @error("scaleOptions.{$index}.percentage")
                                                             <span class="manual-checklist-field-error">{{ $message }}</span>
@@ -327,7 +324,7 @@
                                                     </label>
                                                 </td>
                                                 <td>
-                                                    @if (count($scaleOptions) > ($inputType === 'number' && ! $weightPercentageEnabled ? 1 : 2))
+                                                    @if (count($scaleOptions) > 2)
                                                         <x-filament::icon-button
                                                             type="button"
                                                             color="danger"
@@ -352,7 +349,6 @@
                                 </table>
                             </div>
                         </section>
-                    @endif
 
                         <div class="manual-checklist-form-footer">
                             <x-filament::button type="submit" icon="heroicon-m-check">
@@ -399,6 +395,9 @@
                                             @if ($checklist->description)
                                                 <small>{{ $checklist->description }}</small>
                                             @endif
+                                            @if (! $checklist->canBeDeleted())
+                                                <small>Sudah digunakan; item tidak dapat dihapus.</small>
+                                            @endif
                                         </th>
                                         <td>
                                             <span class="manual-checklist-weight-value">
@@ -406,27 +405,25 @@
                                             </span>
                                         </td>
                                         <td>
-                                            @if ($checklist->input_type !== 'number' || (is_numeric($checklist->weight_percentage) && (float) $checklist->weight_percentage > 0))
-                                                <div class="manual-checklist-active-scales">
-                                                    @foreach ($checklist->scaleOptionsForScoring() as $option)
-                                                        <div class="manual-checklist-active-scale">
-                                                            <span class="manual-checklist-active-scale-number" aria-label="Level {{ $option['value'] }}">
-                                                                {{ $option['value'] }}
-                                                            </span>
-                                                            <span class="manual-checklist-active-scale-percentage">
-                                                                {{ rtrim(rtrim(number_format((float) $option['percentage'], 2, ',', '.'), '0'), ',') }}%
-                                                            </span>
-                                                            <span class="manual-checklist-active-scale-description">{{ $option['description'] }}</span>
-                                                            @if ($checklist->hasWeightToleranceOptions())
-                                                                <small>
-                                                                    {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $option['minimum_difference']) }}
-                                                                    – {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $option['maximum_difference']) }} g
-                                                                </small>
-                                                            @endif
-                                                        </div>
-                                                    @endforeach
-                                                </div>
-                                            @endif
+                                            <div class="manual-checklist-active-scales">
+                                                @foreach ($checklist->scaleOptionsForScoring() as $option)
+                                                    <div class="manual-checklist-active-scale">
+                                                        <span class="manual-checklist-active-scale-number" aria-label="Level {{ $option['value'] }}">
+                                                            {{ $option['value'] }}
+                                                        </span>
+                                                        <span class="manual-checklist-active-scale-percentage">
+                                                            {{ rtrim(rtrim(number_format((float) $option['percentage'], 2, ',', '.'), '0'), ',') }}%
+                                                        </span>
+                                                        <span class="manual-checklist-active-scale-description">{{ $option['description'] }}</span>
+                                                        @if ($checklist->hasWeightToleranceOptions())
+                                                            <small>
+                                                                {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $option['minimum_difference']) }}
+                                                                – {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $option['maximum_difference']) }} g
+                                                            </small>
+                                                        @endif
+                                                    </div>
+                                                @endforeach
+                                            </div>
                                         </td>
                                         <td>
                                             <x-filament::badge :color="$checklist->is_required ? 'warning' : 'gray'">
@@ -455,6 +452,18 @@
                                                 >
                                                     Nonaktifkan
                                                 </x-filament::button>
+                                                @if ($checklist->canBeDeleted())
+                                                    <x-filament::button
+                                                        type="button"
+                                                        color="danger"
+                                                        outlined
+                                                        size="sm"
+                                                        icon="heroicon-m-trash"
+                                                        x-on:click="confirmChecklistDelete($wire, {{ $checklist->getKey() }})"
+                                                    >
+                                                        Hapus
+                                                    </x-filament::button>
+                                                @endif
                                             </div>
                                         </td>
                                     </tr>
@@ -490,6 +499,9 @@
                                     @if ($checklist->description)
                                         <p class="manual-checklist-row-description">{{ $checklist->description }}</p>
                                     @endif
+                                    @if (! $checklist->canBeDeleted())
+                                        <p class="manual-checklist-row-description">Sudah digunakan; item tidak dapat dihapus.</p>
+                                    @endif
                                 </div>
                                 <div class="manual-checklist-row-actions">
                                     <x-filament::button
@@ -512,6 +524,18 @@
                                     >
                                         Aktifkan kembali
                                     </x-filament::button>
+                                    @if ($checklist->canBeDeleted())
+                                        <x-filament::button
+                                            type="button"
+                                            color="danger"
+                                            outlined
+                                            size="sm"
+                                            icon="heroicon-m-trash"
+                                            x-on:click="confirmChecklistDelete($wire, {{ $checklist->getKey() }})"
+                                        >
+                                            Hapus
+                                        </x-filament::button>
+                                    @endif
                                 </div>
                             </article>
                         @endforeach

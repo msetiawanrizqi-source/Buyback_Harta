@@ -345,7 +345,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Checklist Lama')
             ->assertDontSee('Checklist Baru');
 
-        $this->get(BuybackTransactionDetails::getUrl(['record' => $transaction->getKey()]))
+        $transactionDetails = $this->get(BuybackTransactionDetails::getUrl(['record' => $transaction->getKey()]))
             ->assertOk()
             ->assertSee('Kilobar Lama')
             ->assertSee('Checklist Lama')
@@ -353,6 +353,7 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('Kilobar Baru')
             ->assertDontSee('Checklist Baru')
             ->assertDontSee('Rekomendasi Baru');
+        $this->assertSame(1, substr_count($transactionDetails->getContent(), 'Rekomendasi Lama'));
 
         $this->get(BuybackTransactionDetails::getUrl(['record' => $newTransaction->getKey()]))
             ->assertOk()
@@ -6749,7 +6750,7 @@ class FilamentDashboardTest extends TestCase
         $component->set('manualEmaCode', '12345')
             ->call('setEmaCodeMismatch', true)
             ->assertSet('manualEmaCode', '')
-            ->assertSee('64,00')
+            ->assertSee('64')
             ->assertSee('Alasan ketidaksesuaian <strong>*</strong>', false);
 
         $emaCodeInput = [];
@@ -6840,6 +6841,15 @@ class FilamentDashboardTest extends TestCase
             'scale_percentage_snapshot' => '80.00',
             'score_snapshot' => '64.0000',
         ]);
+        $transactionDetails = $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk()
+            ->assertSee('Kode EMA')
+            ->assertSee('Kode tidak sesuai')
+            ->assertSee('Kode pada barang berbeda dari data');
+        $this->assertMatchesRegularExpression(
+            '/<strong>Kode EMA<\/strong>.*?<strong>BullionProtect<\/strong>.*?<strong>Berat Emas<\/strong>/s',
+            $transactionDetails->getContent(),
+        );
 
         $inspection = Livewire::withQueryParams([
             'transaction' => $transactionId,
@@ -7427,6 +7437,10 @@ class FilamentDashboardTest extends TestCase
         $this->assertSame('33.00', $newDetail->scale_percentage_snapshot);
         $this->assertSame('8.2500', $newDetail->score_snapshot);
         $this->assertSame('Catatan QC baru', $newInspection->qc_notes);
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $newTransaction->getKey()]))
+            ->assertOk()
+            ->assertSeeInOrder(['Perlu Tinjauan Baru', 'Catatan rekomendasi baru.']);
     }
 
     public function test_inspection_uses_explicit_master_weights_for_legacy_kilobar_checklists(): void

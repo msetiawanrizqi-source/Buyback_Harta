@@ -223,6 +223,13 @@
                                             <details class="buyback-weight-details">
                                                 <summary>Detail Bobot</summary>
                                                 <div>
+                                                    @if ((bool) $item->ema_code_mismatch && filled($item->ema_code_mismatch_reason))
+                                                        <span>
+                                                            <strong>Kode EMA</strong>
+                                                            <span>Kode tidak sesuai</span>
+                                                            <small>{{ $item->ema_code_mismatch_reason }}</small>
+                                                        </span>
+                                                    @endif
                                                     @forelse ($item->inspection->details as $detail)
                                                         <span>
                                                             <strong>{{ $detail->checklistNameForHistory() ?? '—' }}</strong>
@@ -271,15 +278,18 @@
                                     </td>
                                     <td>
                                         @if ($item->inspection)
+                                            @php
+                                                $recommendationLabel = $item->inspection->recommendationLabelForHistory()
+                                                    ?? $this->recommendationTextForInspection($item->inspection);
+                                                $recommendationNote = $item->inspection->recommendationNoteForHistory()
+                                                    ?? $this->recommendationTextForInspection($item->inspection);
+                                            @endphp
                                             <span class="buyback-detail-recommendation">
-                                                {{ $item->inspection->recommendationLabelForHistory()
-                                                    ?? $this->recommendationTextForInspection($item->inspection)
-                                                    ?? '-' }}
+                                                {{ $recommendationLabel ?? '-' }}
                                             </span>
-                                            @if (filled($item->inspection->recommendationNoteForHistory() ?? $this->recommendationTextForInspection($item->inspection)))
+                                            @if (filled($recommendationNote) && trim((string) $recommendationNote) !== trim((string) ($recommendationLabel ?? '')))
                                                 <small class="block">
-                                                    {{ $item->inspection->recommendationNoteForHistory()
-                                                        ?? $this->recommendationTextForInspection($item->inspection) }}
+                                                    {{ $recommendationNote }}
                                                 </small>
                                             @endif
                                             @if (filled($item->inspection->qc_notes))
