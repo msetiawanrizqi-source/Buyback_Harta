@@ -25,6 +25,7 @@ class InspectionChecklist extends Model
         'is_required',
         'weight_percentage',
         'display_order',
+        'sort_order',
         'status',
     ];
 
@@ -36,6 +37,7 @@ class InspectionChecklist extends Model
             'scale_options' => 'array',
             'weight_tolerance_options' => 'array',
             'weight_percentage' => 'decimal:2',
+            'sort_order' => 'integer',
         ];
     }
 
@@ -215,6 +217,13 @@ class InspectionChecklist extends Model
 
     protected static function booted(): void
     {
+        static::creating(function (self $checklist): void {
+            $checklist->sort_order ??= $checklist->display_order
+                ?? ((int) static::query()
+                    ->where('gold_type_id', $checklist->gold_type_id)
+                    ->max('sort_order')) + 1;
+        });
+
         static::deleting(function (self $checklist): void {
             if (! $checklist->canBeDeleted()) {
                 throw ValidationException::withMessages([

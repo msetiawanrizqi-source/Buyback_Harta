@@ -1958,7 +1958,9 @@ class InspectBuyback extends Page
                 ->findOrFail($goldTypeId)
                 ->inspectionChecklists()
                 ->where('status', 'active')
+                ->orderBy('sort_order')
                 ->orderBy('display_order')
+                ->orderBy('checklist_id')
                 ->get([
                     'checklist_id',
                     'gold_type_id',
@@ -1971,6 +1973,7 @@ class InspectBuyback extends Page
                     'is_required',
                     'weight_percentage',
                     'display_order',
+                    'sort_order',
                     'status',
                 ]);
         }
@@ -1983,7 +1986,9 @@ class InspectBuyback extends Page
         if ($snapshots !== null) {
             return $snapshots
                 ->where('status', 'active')
-                ->sortBy('display_order')
+                ->sortBy(fn (InspectionChecklist $checklist): int => (int) (
+                    $checklist->sort_order ?? $checklist->display_order
+                ))
                 ->values();
         }
 
@@ -1991,7 +1996,9 @@ class InspectBuyback extends Page
             ->findOrFail($goldTypeId)
             ->inspectionChecklists()
             ->where('status', 'active')
+            ->orderBy('sort_order')
             ->orderBy('display_order')
+            ->orderBy('checklist_id')
             ->get();
     }
 

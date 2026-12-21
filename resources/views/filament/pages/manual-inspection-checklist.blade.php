@@ -376,28 +376,51 @@
                         <p class="manual-checklist-empty-description">Tambahkan item pemeriksaan untuk menggunakannya pada QC.</p>
                     </div>
                 @else
-                    <div class="manual-checklist-matrix-wrap">
-                        <table class="manual-checklist-matrix">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Nama item</th>
-                                    <th scope="col">Bobot</th>
-                                    <th scope="col">Skala dan kondisi</th>
-                                    <th scope="col">Status</th>
-                                    <th scope="col">Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody>
+                    <div
+                        class="manual-checklist-sortable"
+                        x-data="{ status: '' }"
+                        x-on:checklist-sort-status="status = $event.detail"
+                        x-on:dragover.prevent="window.checklistSorter.dragOver($event, $el)"
+                        x-on:drop.prevent="window.checklistSorter.drop($wire, $el)"
+                        x-on:dragend.window="window.checklistSorter.cancelDrag($el)"
+                    >
+                        <div class="manual-checklist-matrix-wrap">
+                            <table class="manual-checklist-matrix">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Nama item</th>
+                                        <th scope="col">Bobot</th>
+                                        <th scope="col">Skala dan kondisi</th>
+                                        <th scope="col">Status</th>
+                                        <th scope="col">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
                                 @foreach ($checklists as $checklist)
-                                    <tr wire:key="active-checklist-{{ $checklist->getKey() }}">
+                                    <tr
+                                        wire:key="active-checklist-{{ $checklist->getKey() }}"
+                                        data-checklist-sort-id="{{ $checklist->getKey() }}"
+                                    >
                                         <th scope="row">
-                                            <strong>{{ $checklist->checklist_name }}</strong>
-                                            @if ($checklist->description)
-                                                <small>{{ $checklist->description }}</small>
-                                            @endif
-                                            @if (! $checklist->canBeDeleted())
-                                                <small>Sudah digunakan; item tidak dapat dihapus.</small>
-                                            @endif
+                                            <div class="manual-checklist-item-title">
+                                                <button
+                                                    type="button"
+                                                    class="manual-checklist-drag-handle"
+                                                    draggable="true"
+                                                    aria-label="Seret untuk mengubah urutan"
+                                                    title="Seret untuk mengubah urutan"
+                                                    x-on:dragstart="window.checklistSorter.startDrag($event, $el.closest('tr'), $el.closest('.manual-checklist-sortable'))"
+                                                >⋮⋮</button>
+                                                <span>
+                                                    <strong>{{ $checklist->checklist_name }}</strong>
+                                                    @if ($checklist->description)
+                                                        <small>{{ $checklist->description }}</small>
+                                                    @endif
+                                                    @if (! $checklist->canBeDeleted())
+                                                        <small>Sudah digunakan; item tidak dapat dihapus.</small>
+                                                    @endif
+                                                </span>
+                                            </div>
                                         </th>
                                         <td>
                                             <span class="manual-checklist-weight-value">
@@ -468,8 +491,16 @@
                                         </td>
                                     </tr>
                                 @endforeach
-                            </tbody>
-                        </table>
+                                </tbody>
+                            </table>
+                        </div>
+                        <p
+                            class="manual-checklist-sort-status"
+                            role="status"
+                            aria-live="polite"
+                            x-show="status !== ''"
+                            x-text="status"
+                        ></p>
                     </div>
                 @endif
             </x-filament::section>

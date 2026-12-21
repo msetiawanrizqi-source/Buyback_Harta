@@ -924,6 +924,62 @@ html::-webkit-scrollbar {
     text-align: left;
 }
 
+.manual-checklist-item-title {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+}
+
+.manual-checklist-drag-handle {
+    flex: 0 0 auto;
+    margin-top: 0.15rem;
+    border: 0;
+    border-radius: 0.25rem;
+    background: transparent;
+    padding: 0.2rem 0.3rem;
+    color: rgb(var(--gray-400));
+    cursor: grab;
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: -0.2rem;
+    line-height: 1;
+    touch-action: none;
+}
+
+.manual-checklist-drag-handle:active {
+    cursor: grabbing;
+}
+
+.manual-checklist-sort-placeholder {
+    animation: manual-checklist-sort-placeholder-in 150ms ease-out;
+    opacity: 0.45;
+    outline: 1px dashed rgb(var(--primary-500) / 0.6);
+    outline-offset: -2px;
+    transition: opacity 150ms ease, background-color 150ms ease;
+}
+
+@keyframes manual-checklist-sort-placeholder-in {
+    from {
+        opacity: 0.15;
+        transform: scaleY(0.96);
+    }
+
+    to {
+        opacity: 0.45;
+        transform: scaleY(1);
+    }
+}
+
+.manual-checklist-is-dragging {
+    opacity: 0.25;
+}
+
+.manual-checklist-sort-status {
+    margin-top: 0.75rem;
+    color: rgb(var(--gray-500));
+    font-size: 0.75rem;
+}
+
 .manual-checklist-matrix tbody th strong,
 .manual-checklist-matrix tbody th small {
     display: block;
@@ -1039,6 +1095,18 @@ html::-webkit-scrollbar {
 }
 
 .dark .manual-checklist-matrix tbody th small {
+    color: rgb(var(--gray-400));
+}
+
+.dark .manual-checklist-drag-handle {
+    color: rgb(var(--gray-500));
+}
+
+.dark .manual-checklist-sort-placeholder {
+    outline-color: rgb(var(--primary-400) / 0.65);
+}
+
+.dark .manual-checklist-sort-status {
     color: rgb(var(--gray-400));
 }
 

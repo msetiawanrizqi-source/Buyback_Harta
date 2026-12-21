@@ -10,6 +10,7 @@ export default defineConfig({
                 'resources/css/app.css',
                 'resources/js/app.js',
                 'resources/js/filament/sweet-alert.js',
+                'resources/js/filament/checklist-sort.js',
                 'resources/js/filament/verify-buyback.js',
             ],
             refresh: true,

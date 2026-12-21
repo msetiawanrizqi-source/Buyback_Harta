@@ -7,6 +7,7 @@ use App\Models\InspectionChecklist;
 use Filament\Pages\Page;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ManualInspectionChecklistPage extends Page
 {
@@ -106,6 +107,7 @@ class ManualInspectionChecklistPage extends Page
             ->where('gold_type_id', $this->selectedGoldTypeId)
             ->where('status', 'active')
             ->withCount('inspectionDetails')
+            ->orderBy('sort_order')
             ->orderBy('display_order')
             ->orderBy('checklist_id')
             ->get();
@@ -120,8 +122,69 @@ class ManualInspectionChecklistPage extends Page
             ->where('gold_type_id', $this->selectedGoldTypeId)
             ->where('status', 'inactive')
             ->withCount('inspectionDetails')
+            ->orderBy('sort_order')
+            ->orderBy('display_order')
             ->orderBy('checklist_name')
             ->get();
+    }
+
+    /**
+     * @param  list<int|string>  $checklistIds
+     */
+    public function saveChecklistOrder(array $checklistIds): void
+    {
+        abort_unless($this->canManageInspectionChecklists(), 403);
+
+        $goldTypeId = $this->selectedGoldTypeId();
+        $orderedIds = [];
+
+        foreach ($checklistIds as $checklistId) {
+            if (
+                ! is_int($checklistId)
+                && (! is_string($checklistId) || preg_match('/^\d+$/D', $checklistId) !== 1)
+            ) {
+                throw ValidationException::withMessages([
+                    'checklistOrder' => 'Urutan pemeriksaan tidak valid.',
+                ]);
+            }
+
+            $orderedIds[] = (int) $checklistId;
+        }
+
+        if (count($orderedIds) !== count(array_unique($orderedIds))) {
+            throw ValidationException::withMessages([
+                'checklistOrder' => 'Urutan pemeriksaan tidak valid.',
+            ]);
+        }
+
+        DB::transaction(function () use ($goldTypeId, $orderedIds): void {
+            $activeIds = InspectionChecklist::query()
+                ->where('gold_type_id', $goldTypeId)
+                ->where('status', 'active')
+                ->orderBy('checklist_id')
+                ->lockForUpdate()
+                ->pluck('checklist_id')
+                ->map(static fn ($checklistId): int => (int) $checklistId)
+                ->all();
+
+            if (
+                count($orderedIds) !== count($activeIds)
+                || array_diff($orderedIds, $activeIds) !== []
+                || array_diff($activeIds, $orderedIds) !== []
+            ) {
+                throw ValidationException::withMessages([
+                    'checklistOrder' => 'Daftar pemeriksaan aktif sudah berubah. Muat ulang halaman lalu coba lagi.',
+                ]);
+            }
+
+            foreach ($orderedIds as $position => $checklistId) {
+                InspectionChecklist::query()
+                    ->where('gold_type_id', $goldTypeId)
+                    ->where('status', 'active')
+                    ->where('checklist_id', $checklistId)
+                    ->update(['sort_order' => $position + 1]);
+            }
+        });
     }
 
     public function totalActiveWeightPercentage(): float
@@ -544,6 +607,11 @@ class ManualInspectionChecklistPage extends Page
                     : ((int) InspectionChecklist::query()
                         ->where('gold_type_id', $goldTypeId)
                         ->max('display_order')) + 1,
+                'sort_order' => $checklist->exists
+                    ? $checklist->sort_order
+                    : ((int) InspectionChecklist::query()
+                        ->where('gold_type_id', $goldTypeId)
+                        ->max('sort_order')) + 1,
                 'status' => $status,
             ];
 
@@ -650,6 +718,10 @@ class ManualInspectionChecklistPage extends Page
                 ->where('gold_type_id', $goldTypeId)
                 ->where('status', 'active')
                 ->max('display_order')) + 1,
+            'sort_order' => ((int) InspectionChecklist::query()
+                ->where('gold_type_id', $goldTypeId)
+                ->where('status', 'active')
+                ->max('sort_order')) + 1,
         ]);
 
         $this->resetValidation();

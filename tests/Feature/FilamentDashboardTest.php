@@ -926,6 +926,103 @@ class FilamentDashboardTest extends TestCase
         ]);
     }
 
+    public function test_checklist_order_is_saved_per_gold_type_and_used_in_qc(): void
+    {
+        $this->actingAs($this->createUser('active'));
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        [$transactionId, , $productId, $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        $firstChecklist = InspectionChecklist::query()->create([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Pemeriksaan pertama',
+            'input_type' => 'number',
+            'display_order' => 1,
+            'status' => 'active',
+        ]);
+        $secondChecklist = InspectionChecklist::query()->create([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Pemeriksaan kedua',
+            'input_type' => 'number',
+            'display_order' => 2,
+            'status' => 'active',
+        ]);
+        $otherGoldTypeId = DB::table('gold_types')->insertGetId([
+            'type_name' => 'Ring',
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'gold_type_id');
+        $otherChecklist = InspectionChecklist::query()->create([
+            'gold_type_id' => $otherGoldTypeId,
+            'checklist_name' => 'Pemeriksaan jenis lain',
+            'input_type' => 'number',
+            'display_order' => 1,
+            'status' => 'active',
+        ]);
+
+        $page = Livewire::test(ManualInspectionChecklistPage::class)
+            ->set('selectedGoldTypeId', $goldTypeId)
+            ->assertSee('draggable="true"', false)
+            ->assertSee('⋮⋮')
+            ->call('saveChecklistOrder', [
+                $secondChecklist->getKey(),
+                $firstChecklist->getKey(),
+            ])
+            ->assertHasNoErrors()
+            ->assertSeeInOrder(['Pemeriksaan kedua', 'Pemeriksaan pertama']);
+
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $secondChecklist->getKey(),
+            'sort_order' => 1,
+        ]);
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $firstChecklist->getKey(),
+            'sort_order' => 2,
+        ]);
+        $this->assertDatabaseHas('inspection_checklists', [
+            'checklist_id' => $otherChecklist->getKey(),
+            'sort_order' => 1,
+        ]);
+
+        $page->call('saveChecklistOrder', [
+            $secondChecklist->getKey(),
+            $otherChecklist->getKey(),
+        ])->assertHasErrors('checklistOrder');
+
+        $transaction = BuybackTransaction::query()->findOrFail($transactionId);
+        $target = $transaction->itemTypeTargets()->create([
+            'gold_type_id' => $goldTypeId,
+            'quantity' => 1,
+        ]);
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'gold_product_id' => $productId,
+            'identification_method' => 'qr_link',
+            'identification_code' => 'QC-CUSTOM-ORDER',
+            'item_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $qcPage = Livewire::withQueryParams([
+            'transaction' => $transactionId,
+            'item' => $itemId,
+        ])->test(InspectBuyback::class)
+            ->assertSeeInOrder(['Pemeriksaan kedua', 'Pemeriksaan pertama']);
+
+        $this->assertSame(
+            [$secondChecklist->getKey(), $firstChecklist->getKey()],
+            $qcPage->instance()->checklists->modelKeys(),
+        );
+        $this->assertSame(
+            [$secondChecklist->getKey(), $firstChecklist->getKey()],
+            collect($target->fresh()->inspection_checklists_snapshot)
+                ->pluck('checklist_id')
+                ->all(),
+        );
+    }
+
     public function test_checklist_manager_rejects_case_insensitive_duplicate_names(): void
     {
         $this->actingAs($this->createUser('active'));

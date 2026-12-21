@@ -37,7 +37,9 @@ class BuybackTransactionTypeTarget extends Model
             $target->maximum_weight_snapshot ??= $goldType->maximum_weight;
             $target->inspection_checklists_snapshot ??= $goldType->inspectionChecklists()
                 ->where('status', 'active')
+                ->orderBy('sort_order')
                 ->orderBy('display_order')
+                ->orderBy('checklist_id')
                 ->get([
                     'checklist_id',
                     'gold_type_id',
@@ -50,6 +52,7 @@ class BuybackTransactionTypeTarget extends Model
                     'is_required',
                     'weight_percentage',
                     'display_order',
+                    'sort_order',
                     'status',
                 ])
                 ->toArray();
