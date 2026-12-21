@@ -925,14 +925,32 @@ html::-webkit-scrollbar {
 }
 
 .manual-checklist-item-title {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.6rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.25rem 0.6rem;
+}
+
+.manual-checklist-item-title strong,
+.manual-checklist-item-title small {
+    grid-column: 2;
+}
+
+.manual-checklist-item-title strong {
+    grid-row: 1;
+    min-width: 0;
+}
+
+.manual-checklist-item-title small {
+    margin-top: 0;
 }
 
 .manual-checklist-drag-handle {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
     flex: 0 0 auto;
-    margin-top: 0.15rem;
+    margin-top: 0;
     border: 0;
     border-radius: 0.25rem;
     background: transparent;
@@ -1032,6 +1050,13 @@ html::-webkit-scrollbar {
     text-align: left;
 }
 
+.manual-checklist-active-scale > small {
+    grid-column: 1 / -1;
+    color: rgb(var(--gray-500));
+    font-size: 0.7rem;
+    white-space: nowrap;
+}
+
 .manual-checklist-active-scale-number {
     min-width: 2rem;
 }
@@ -1125,6 +1150,10 @@ html::-webkit-scrollbar {
 
 .dark .manual-checklist-active-scale-description {
     color: rgb(var(--gray-300));
+}
+
+.dark .manual-checklist-active-scale > small {
+    color: rgb(var(--gray-400));
 }
 
 .dark .manual-checklist-matrix-result.is-pass {

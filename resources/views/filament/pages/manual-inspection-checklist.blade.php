@@ -411,15 +411,13 @@
                                                     title="Seret untuk mengubah urutan"
                                                     x-on:dragstart="window.checklistSorter.startDrag($event, $el.closest('tr'), $el.closest('.manual-checklist-sortable'))"
                                                 >⋮⋮</button>
-                                                <span>
-                                                    <strong>{{ $checklist->checklist_name }}</strong>
-                                                    @if ($checklist->description)
-                                                        <small>{{ $checklist->description }}</small>
-                                                    @endif
-                                                    @if (! $checklist->canBeDeleted())
-                                                        <small>Sudah digunakan; item tidak dapat dihapus.</small>
-                                                    @endif
-                                                </span>
+                                                <strong>{{ $checklist->checklist_name }}</strong>
+                                                @if ($checklist->description)
+                                                    <small>{{ $checklist->description }}</small>
+                                                @endif
+                                                @if (! $checklist->canBeDeleted())
+                                                    <small>Sudah digunakan; item tidak dapat dihapus.</small>
+                                                @endif
                                             </div>
                                         </th>
                                         <td>
