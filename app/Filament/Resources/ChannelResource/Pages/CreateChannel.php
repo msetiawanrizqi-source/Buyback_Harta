@@ -8,4 +8,6 @@ use Filament\Resources\Pages\CreateRecord;
 class CreateChannel extends CreateRecord
 {
     protected static string $resource = ChannelResource::class;
+
+    protected static bool $canCreateAnother = false;
 }

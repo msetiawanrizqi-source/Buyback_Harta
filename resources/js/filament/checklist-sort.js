@@ -52,10 +52,11 @@ window.checklistSorter = {
         state.placeholder.setAttribute('aria-hidden', 'true');
         state.placeholder.style.height = `${row.getBoundingClientRect().height}px`;
 
-        const bounds = row.getBoundingClientRect();
+        const handle = event.currentTarget;
+        const handleBounds = handle.getBoundingClientRect();
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', row.dataset.checklistSortId);
-        event.dataTransfer.setDragImage(row, Math.min(bounds.width / 2, 100), bounds.height / 2);
+        event.dataTransfer.setDragImage(handle, handleBounds.width / 2, handleBounds.height / 2);
 
         row.parentNode.insertBefore(state.placeholder, row);
         row.classList.add('manual-checklist-is-dragging');

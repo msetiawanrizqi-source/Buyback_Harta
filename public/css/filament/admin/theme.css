@@ -992,6 +992,10 @@ html::-webkit-scrollbar {
     opacity: 0.25;
 }
 
+.manual-checklist-is-dragging .manual-checklist-drag-handle {
+    visibility: hidden;
+}
+
 .manual-checklist-sort-status {
     margin-top: 0.75rem;
     color: rgb(var(--gray-500));

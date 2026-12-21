@@ -14,6 +14,7 @@ use App\Filament\Pages\VerifyBuyback;
 use App\Filament\Resources\BuybackItemResource;
 use App\Filament\Resources\BuybackItemResource\Pages\ListBuybackItems;
 use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
+use App\Filament\Resources\ChannelResource\Pages\CreateChannel;
 use App\Filament\Resources\ChannelResource\Pages\ListChannels;
 use App\Filament\Resources\GoldTypeResource\Pages\CreateGoldType;
 use App\Filament\Resources\GoldTypeResource\Pages\ListGoldTypes;
@@ -486,6 +487,8 @@ class FilamentDashboardTest extends TestCase
             ->assertTableActionHidden('delete', $goldTypeWithCounts);
         Livewire::test(ListChannels::class)
             ->assertTableColumnStateSet('usage_status', 'Sudah digunakan; tidak dapat dihapus.', record: $channelWithCounts)
+            ->assertTableActionDoesNotExist('view')
+            ->assertTableActionExists('edit')
             ->assertTableActionHidden('delete', $channelWithCounts);
         Livewire::test(ListPartners::class)
             ->assertTableActionHidden('delete', $mappingWithUsage);
@@ -5087,6 +5090,23 @@ class FilamentDashboardTest extends TestCase
         $this->assertNull(BuybackTransaction::goldTypeNameForWeight(0.301));
         $this->assertSame(0.1, (float) $goldType->minimum_weight);
         $this->assertSame(0.3, (float) $goldType->maximum_weight);
+    }
+
+    public function test_selected_master_data_create_pages_hide_create_another_action(): void
+    {
+        $this->signIn();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        foreach ([
+            CreateGoldType::class,
+            CreateChannel::class,
+            CreatePartner::class,
+        ] as $pageClass) {
+            $page = Livewire::test($pageClass);
+
+            $this->assertFalse($page->instance()::canCreateAnother());
+            $page->assertDontSee('Create &amp; create another', false);
+        }
     }
 
     public function test_gold_type_seeder_adds_the_three_supported_types_without_case_duplicates(): void

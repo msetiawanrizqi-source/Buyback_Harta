@@ -10,6 +10,8 @@ class CreatePartner extends CreateRecord
 {
     protected static string $resource = PartnerResource::class;
 
+    protected static bool $canCreateAnother = false;
+
     protected function handleRecordCreation(array $data): Model
     {
         return PartnerResource::addDepartmentChannels(
