@@ -16,9 +16,9 @@ use App\Filament\Resources\BuybackItemResource\Pages\ListBuybackItems;
 use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
 use App\Filament\Resources\ChannelResource\Pages\CreateChannel;
 use App\Filament\Resources\ChannelResource\Pages\ListChannels;
+use App\Filament\Resources\DepartmentResource\Pages\CreateDepartment;
 use App\Filament\Resources\GoldTypeResource\Pages\CreateGoldType;
 use App\Filament\Resources\GoldTypeResource\Pages\ListGoldTypes;
-use App\Filament\Resources\PartnerResource;
 use App\Filament\Resources\PartnerResource\Pages\CreatePartner;
 use App\Filament\Resources\PartnerResource\Pages\EditPartner;
 use App\Filament\Resources\PartnerResource\Pages\ListPartners;
@@ -5092,7 +5092,7 @@ class FilamentDashboardTest extends TestCase
         $this->assertSame(0.3, (float) $goldType->maximum_weight);
     }
 
-    public function test_selected_master_data_create_pages_hide_create_another_action(): void
+    public function test_admin_create_pages_hide_create_another_action(): void
     {
         $this->signIn();
         Filament::setCurrentPanel(Filament::getPanel('admin'));
@@ -5101,6 +5101,9 @@ class FilamentDashboardTest extends TestCase
             CreateGoldType::class,
             CreateChannel::class,
             CreatePartner::class,
+            CreateDepartment::class,
+            CreateAccessRole::class,
+            CreateUser::class,
         ] as $pageClass) {
             $page = Livewire::test($pageClass);
 
@@ -5236,34 +5239,18 @@ class FilamentDashboardTest extends TestCase
         Livewire::test(EditPartner::class, ['record' => $operationsMapping->getKey()])
             ->assertFormSet([
                 'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
-                'inactive_channel_ids' => [],
             ])
             ->fillForm([
-                'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
-                'inactive_channel_ids' => [$channel->channel_id],
+                'channel_ids' => [$secondChannel->channel_id],
             ])
             ->call('save')
             ->assertHasNoFormErrors();
         $this->assertDatabaseHas('channel_department', [
+            'id' => $operationsMappingId,
             'channel_id' => $channel->channel_id,
             'department_id' => $operations->department_id,
             'status' => 'inactive',
         ]);
-        $this->assertDatabaseHas('channel_department', [
-            'id' => $operationsMappingId,
-            'channel_id' => $channel->channel_id,
-            'department_id' => $operations->department_id,
-        ]);
-        try {
-            PartnerResource::syncDepartmentChannels(
-                (int) $operations->department_id,
-                [$secondChannel->channel_id],
-                [$channel->channel_id],
-            );
-            $this->fail('A status can only be set for a selected partner.');
-        } catch (ValidationException $exception) {
-            $this->assertArrayHasKey('inactive_channel_ids', $exception->errors());
-        }
         $updatedOperationsMapping = ChannelDepartment::query()->findOrFail($operationsMapping->getKey());
         Livewire::test(ListPartners::class)
             ->assertTableColumnStateSet(
@@ -5274,9 +5261,9 @@ class FilamentDashboardTest extends TestCase
 
         Livewire::test(EditPartner::class, ['record' => $operationsMapping->getKey()])
             ->assertFormSet([
-                'channel_ids' => [$channel->channel_id, $secondChannel->channel_id],
-                'inactive_channel_ids' => [$channel->channel_id],
-            ]);
+                'channel_ids' => [$secondChannel->channel_id],
+            ])
+            ->assertDontSee('Partner nonaktif');
 
         Livewire::test(EditPartner::class, ['record' => $secondOperationsMapping->getKey()])
             ->fillForm([
@@ -5289,7 +5276,7 @@ class FilamentDashboardTest extends TestCase
         $this->assertDatabaseHas('channel_department', [
             'channel_id' => $channel->channel_id,
             'department_id' => $operations->department_id,
-            'status' => 'inactive',
+            'status' => 'active',
         ]);
         $this->assertDatabaseHas('channel_department', [
             'channel_id' => $thirdChannel->channel_id,
@@ -5301,9 +5288,31 @@ class FilamentDashboardTest extends TestCase
             'department_id' => $retail->department_id,
             'status' => 'active',
         ]);
-        $this->assertDatabaseMissing('channel_department', [
+        $this->assertDatabaseHas('channel_department', [
             'channel_id' => $secondChannel->channel_id,
             'department_id' => $operations->department_id,
+            'status' => 'inactive',
+        ]);
+
+        Livewire::test(EditPartner::class, ['record' => $operationsMapping->getKey()])
+            ->fillForm(['channel_ids' => []])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertDatabaseHas('channel_department', [
+            'id' => $operationsMappingId,
+            'channel_id' => $channel->channel_id,
+            'department_id' => $operations->department_id,
+            'status' => 'inactive',
+        ]);
+        $this->assertDatabaseHas('channel_department', [
+            'channel_id' => $thirdChannel->channel_id,
+            'department_id' => $operations->department_id,
+            'status' => 'inactive',
+        ]);
+        $this->assertDatabaseHas('channel_department', [
+            'channel_id' => $secondChannel->channel_id,
+            'department_id' => $operations->department_id,
+            'status' => 'inactive',
         ]);
 
         Livewire::test(ListPartners::class)

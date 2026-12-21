@@ -12,8 +12,6 @@ use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Form;
-use Filament\Forms\Get;
-use Filament\Forms\Set;
 use Filament\Resources\Resource;
 use Filament\Tables\Actions\DeleteAction;
 use Filament\Tables\Actions\EditAction;
@@ -79,29 +77,12 @@ class PartnerResource extends Resource
                                 ->pluck('channel_name', 'channel_id')
                                 ->all())
                             ->columns(2)
-                            ->live()
-                            ->afterStateUpdated(function (?array $state, Get $get, Set $set): void {
-                                $set(
-                                    'inactive_channel_ids',
-                                    array_values(array_intersect(
-                                        $get('inactive_channel_ids') ?? [],
-                                        $state ?? [],
-                                    )),
-                                );
-                            })
-                            ->rules(['required', 'array', Rule::exists('channels', 'channel_id')])
-                            ->required(),
-                        Select::make('inactive_channel_ids')
-                            ->label('Partner nonaktif')
-                            ->multiple()
-                            ->searchable()
-                            ->options(fn (Get $get): array => Channel::query()
-                                ->whereIn('channel_id', $get('channel_ids') ?? [])
-                                ->orderBy('channel_name')
-                                ->pluck('channel_name', 'channel_id')
-                                ->all())
-                            ->rules(['nullable', 'array'])
-                            ->visible(fn (?ChannelDepartment $record): bool => $record !== null),
+                            ->rules(fn (?ChannelDepartment $record): array => [
+                                ...($record === null ? ['required'] : ['nullable']),
+                                'array',
+                                Rule::exists('channels', 'channel_id'),
+                            ])
+                            ->required(fn (?ChannelDepartment $record): bool => $record === null),
                     ]),
             ]);
     }
@@ -154,50 +135,30 @@ class PartnerResource extends Resource
     public static function syncDepartmentChannels(
         int $departmentId,
         array $channelIds,
-        array $inactiveChannelIds = [],
     ): ChannelDepartment {
-        return DB::transaction(function () use ($departmentId, $channelIds, $inactiveChannelIds): ChannelDepartment {
+        return DB::transaction(function () use ($departmentId, $channelIds): ChannelDepartment {
             $department = Department::query()->findOrFail($departmentId);
             $normalizedChannelIds = collect($channelIds)
                 ->map(fn (int|string $channelId): int => (int) $channelId)
                 ->unique()
                 ->values();
-            $normalizedInactiveChannelIds = collect($inactiveChannelIds)
+            $allChannelIds = ChannelDepartment::query()
+                ->where('department_id', $departmentId)
+                ->pluck('channel_id')
+                ->merge($normalizedChannelIds)
                 ->map(fn (int|string $channelId): int => (int) $channelId)
                 ->unique()
                 ->values();
 
-            if ($normalizedInactiveChannelIds->diff($normalizedChannelIds)->isNotEmpty()) {
-                throw ValidationException::withMessages([
-                    'inactive_channel_ids' => 'Status hanya dapat diubah untuk partner yang dipilih.',
-                ]);
-            }
-
             $syncData = self::departmentChannelSyncData(
                 $departmentId,
+                $allChannelIds->all(),
                 $normalizedChannelIds->all(),
-                $normalizedInactiveChannelIds->all(),
             );
-            $removedChannelIds = ChannelDepartment::query()
-                ->where('department_id', $departmentId)
-                ->whereNotIn('channel_id', array_keys($syncData))
-                ->pluck('channel_id');
-
-            if (
-                $removedChannelIds->isNotEmpty()
-                && BuybackTransaction::query()
-                    ->where('department_id', $departmentId)
-                    ->whereIn('channel_id', $removedChannelIds)
-                    ->exists()
-            ) {
-                throw ValidationException::withMessages([
-                    'channel_ids' => 'Partner yang sudah digunakan pada transaksi tidak dapat dihapus dari departemen.',
-                ]);
-            }
 
             $department->channels()->sync($syncData);
 
-            return self::firstDepartmentChannel($departmentId, array_keys($syncData));
+            return self::firstDepartmentChannel($departmentId, $allChannelIds->all());
         });
     }
 
@@ -223,13 +184,13 @@ class PartnerResource extends Resource
 
     /**
      * @param  array<int, int|string>  $channelIds
-     * @param  array<int, int>  $inactiveChannelIds
+     * @param  array<int, int>|null  $activeChannelIds
      * @return array<int, array{status: string}>
      */
     private static function departmentChannelSyncData(
         int $departmentId,
         array $channelIds,
-        ?array $inactiveChannelIds = null,
+        ?array $activeChannelIds = null,
     ): array {
         $existingStatuses = ChannelDepartment::query()
             ->where('department_id', $departmentId)
@@ -238,10 +199,10 @@ class PartnerResource extends Resource
         return collect($channelIds)
             ->map(fn (int|string $channelId): int => (int) $channelId)
             ->unique()
-            ->mapWithKeys(function (int $channelId) use ($existingStatuses, $inactiveChannelIds): array {
-                $status = $inactiveChannelIds === null
+            ->mapWithKeys(function (int $channelId) use ($existingStatuses, $activeChannelIds): array {
+                $status = $activeChannelIds === null
                     ? $existingStatuses->get($channelId, 'active')
-                    : (in_array($channelId, $inactiveChannelIds, true) ? 'inactive' : 'active');
+                    : (in_array($channelId, $activeChannelIds, true) ? 'active' : 'inactive');
 
                 return [$channelId => ['status' => $status]];
             })

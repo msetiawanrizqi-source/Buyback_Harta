@@ -28,12 +28,7 @@ class EditPartner extends EditRecord
     {
         $data['channel_ids'] = ChannelDepartment::query()
             ->where('department_id', $this->record->department_id)
-            ->orderBy('channel_id')
-            ->pluck('channel_id')
-            ->all();
-        $data['inactive_channel_ids'] = ChannelDepartment::query()
-            ->where('department_id', $this->record->department_id)
-            ->where('status', 'inactive')
+            ->where('status', 'active')
             ->orderBy('channel_id')
             ->pluck('channel_id')
             ->all();
@@ -49,8 +44,7 @@ class EditPartner extends EditRecord
 
         return PartnerResource::syncDepartmentChannels(
             (int) $record->department_id,
-            $data['channel_ids'],
-            $data['inactive_channel_ids'] ?? [],
+            $data['channel_ids'] ?? [],
         );
     }
 }
