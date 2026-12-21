@@ -6139,6 +6139,7 @@ class FilamentDashboardTest extends TestCase
 
         $this->get(CompleteBuyback::getUrl(['transaction' => $transactionId]))
             ->assertOk()
+            ->assertDontSee('<option value="pending">Belum diperiksa</option>', false)
             ->assertSee('COMPLETE-FIRST-ITEM')
             ->assertSee('COMPLETE-SECOND-ITEM')
             ->assertSeeInOrder([
