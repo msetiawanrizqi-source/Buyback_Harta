@@ -267,6 +267,8 @@ class FilamentDashboardTest extends TestCase
         Storage::fake('public');
         $user = $this->createUser('active');
 
+        $avatarContent = file_get_contents(public_path('images/hartadinata-favicon.png'));
+
         $this->actingAs($user)
             ->from('/admin/profile')
             ->post(route('admin.profile.update'), [
@@ -274,14 +276,40 @@ class FilamentDashboardTest extends TestCase
                 'email' => $user->email,
                 'avatar' => UploadedFile::fake()->createWithContent(
                     'avatar.png',
-                    file_get_contents(public_path('images/hartadinata-favicon.png')),
+                    $avatarContent,
                 ),
             ])
             ->assertRedirect('/admin/profile');
 
-        $avatarPath = "avatars/{$user->getKey()}.png";
+        $avatarPath = $user->fresh()->avatar_path;
+        $legacyAvatarPath = "avatars/{$user->getKey()}.png";
         Storage::disk('public')->assertExists($avatarPath);
+        Storage::disk('public')->assertExists($legacyAvatarPath);
         $this->assertStringContainsString($avatarPath, $user->fresh()->profileAvatarUrl());
+        $this->assertDatabaseHas('users', [
+            'user_id' => $user->getKey(),
+            'avatar_path' => $avatarPath,
+        ]);
+        $firstAvatarUrl = $user->fresh()->profileAvatarUrl();
+        $this->assertStringEndsWith('?v='.$user->fresh()->updated_at->getTimestamp(), $firstAvatarUrl);
+
+        $this->travel(2)->seconds();
+        $this->from('/admin/profile')
+            ->post(route('admin.profile.update'), [
+                'full_name' => $user->full_name,
+                'avatar' => UploadedFile::fake()->createWithContent('avatar.png', $avatarContent),
+            ])
+            ->assertRedirect('/admin/profile');
+
+        $updatedUser = $user->fresh();
+        $updatedAvatarPath = $updatedUser->avatar_path;
+        $updatedAvatarUrl = $updatedUser->profileAvatarUrl();
+        $this->assertNotSame($avatarPath, $updatedAvatarPath);
+        $this->assertNotSame($firstAvatarUrl, $updatedAvatarUrl);
+        $this->assertStringEndsWith('?v='.$updatedUser->updated_at->getTimestamp(), $updatedAvatarUrl);
+        Storage::disk('public')->assertMissing($avatarPath);
+        Storage::disk('public')->assertExists([$updatedAvatarPath, $legacyAvatarPath]);
+        $this->travelBack();
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($user)
@@ -298,7 +326,7 @@ class FilamentDashboardTest extends TestCase
             ->assertRedirect('/admin/profile')
             ->assertSessionHas('profile_status', 'Foto profil berhasil dihapus.');
 
-        Storage::disk('public')->assertMissing($avatarPath);
+        Storage::disk('public')->assertMissing([$updatedAvatarPath, $legacyAvatarPath]);
         $this->assertNull($user->fresh()->profileAvatarUrl());
 
         $this->get('/admin/profile')
@@ -310,6 +338,25 @@ class FilamentDashboardTest extends TestCase
             'https://ui-avatars.com/api/?name=P+T+U&color=211F1A&background=D4AF37&bold=true',
             Filament::getUserAvatarUrl($user->fresh()),
         );
+    }
+
+    public function test_invalid_profile_avatar_upload_does_not_report_success(): void
+    {
+        Storage::fake('public');
+        $user = $this->createUser('active');
+
+        $this->actingAs($user)
+            ->from('/admin/profile')
+            ->post(route('admin.profile.update'), [
+                'full_name' => $user->full_name,
+                'avatar' => UploadedFile::fake()->create('avatar.txt', 1, 'text/plain'),
+            ])
+            ->assertRedirect('/admin/profile')
+            ->assertSessionHasErrors(['avatar'])
+            ->assertSessionMissing('profile_status');
+
+        $this->assertNull($user->fresh()->avatar_path);
+        Storage::disk('public')->assertEmpty();
     }
 
     public function test_default_user_avatar_uses_hartadinata_brand_colors(): void

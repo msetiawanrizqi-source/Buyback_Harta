@@ -34,6 +34,22 @@ class User extends Authenticatable implements FilamentUser, HasName
     {
         $disk = Storage::disk('public');
 
+        if (filled($this->avatar_path)) {
+            $userDirectory = "avatars/{$this->getKey()}/";
+            $filename = str_starts_with($this->avatar_path, $userDirectory)
+                ? substr($this->avatar_path, strlen($userDirectory))
+                : '';
+            $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+            $isOwnedPath = $filename !== ''
+                && ! str_contains($filename, '/')
+                && ! str_contains($filename, '\\')
+                && in_array($extension, self::PROFILE_AVATAR_EXTENSIONS, true);
+
+            return $isOwnedPath && $disk->exists($this->avatar_path)
+                ? $this->avatar_path
+                : null;
+        }
+
         foreach (self::PROFILE_AVATAR_EXTENSIONS as $extension) {
             $path = "avatars/{$this->getKey()}.{$extension}";
 
@@ -49,7 +65,11 @@ class User extends Authenticatable implements FilamentUser, HasName
     {
         $path = $this->profileAvatarPath();
 
-        return $path === null ? null : Storage::disk('public')->url($path);
+        if ($path === null) {
+            return null;
+        }
+
+        return Storage::disk('public')->url($path).'?v='.($this->updated_at?->getTimestamp() ?? 0);
     }
 
     public function department(): BelongsTo

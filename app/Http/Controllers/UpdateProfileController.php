@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
@@ -35,18 +36,13 @@ class UpdateProfileController extends Controller
         }
 
         $user->full_name = trim($validated['full_name']);
+        $previousAvatarPath = $user->profileAvatarPath();
 
         if ($request->boolean('remove_avatar')) {
-            $disk = Storage::disk('public');
-            $avatarPaths = collect(User::PROFILE_AVATAR_EXTENSIONS)
-                ->map(fn (string $extension): string => "avatars/{$user->getKey()}.{$extension}")
-                ->filter(fn (string $path): bool => $disk->exists($path))
-                ->values()
-                ->all();
+            $user->avatar_path = null;
+            $user->save();
 
-            if ($avatarPaths !== [] && ! $disk->delete($avatarPaths)) {
-                throw new RuntimeException('Foto profil gagal dihapus.');
-            }
+            $this->deleteProfileAvatarFiles($user, [], $previousAvatarPath);
         } elseif ($request->hasFile('avatar')) {
             $avatar = $request->file('avatar');
             $extension = $avatar->guessExtension();
@@ -55,26 +51,33 @@ class UpdateProfileController extends Controller
                 abort(422, 'Format foto profil tidak didukung.');
             }
 
+            $disk = Storage::disk('public');
             $avatarPath = $avatar->storePubliclyAs(
-                'avatars',
-                "{$user->getKey()}.{$extension}",
+                "avatars/{$user->getKey()}",
+                Str::uuid().".{$extension}",
                 'public',
             );
 
             if ($avatarPath === false) {
                 throw new RuntimeException('Foto profil gagal disimpan.');
             }
-        }
 
-        $user->save();
+            $legacyAvatarPath = "avatars/{$user->getKey()}.{$extension}";
 
-        if (isset($extension)) {
-            Storage::disk('public')->delete(
-                collect(User::PROFILE_AVATAR_EXTENSIONS)
-                    ->reject(fn (string $oldExtension): bool => $oldExtension === $extension)
-                    ->map(fn (string $oldExtension): string => "avatars/{$user->getKey()}.{$oldExtension}")
-                    ->all(),
-            );
+            if (! $disk->copy($avatarPath, $legacyAvatarPath)) {
+                if (! $disk->delete($avatarPath)) {
+                    throw new RuntimeException('Foto profil gagal disalin dan file sementara gagal dibersihkan.');
+                }
+
+                throw new RuntimeException('Foto profil gagal disalin ke lokasi publik.');
+            }
+
+            $user->avatar_path = $avatarPath;
+            $user->save();
+
+            $this->deleteProfileAvatarFiles($user, [$avatarPath, $legacyAvatarPath], $previousAvatarPath);
+        } else {
+            $user->save();
         }
 
         return back()->with(
@@ -83,5 +86,28 @@ class UpdateProfileController extends Controller
                 ? 'Foto profil berhasil dihapus.'
                 : 'Profil berhasil diperbarui.',
         );
+    }
+
+    /**
+     * @param  list<string>  $exceptPaths
+     */
+    private function deleteProfileAvatarFiles(
+        User $user,
+        array $exceptPaths = [],
+        ?string $previousAvatarPath = null,
+    ): void {
+        $disk = Storage::disk('public');
+        $paths = collect(User::PROFILE_AVATAR_EXTENSIONS)
+            ->map(fn (string $extension): string => "avatars/{$user->getKey()}.{$extension}")
+            ->when($previousAvatarPath !== null, fn ($paths) => $paths->push($previousAvatarPath))
+            ->unique()
+            ->reject(fn (string $path): bool => in_array($path, $exceptPaths, true))
+            ->filter(fn (string $path): bool => $disk->exists($path))
+            ->values()
+            ->all();
+
+        if ($paths !== [] && ! $disk->delete($paths)) {
+            throw new RuntimeException('Foto profil lama gagal dihapus.');
+        }
     }
 }
