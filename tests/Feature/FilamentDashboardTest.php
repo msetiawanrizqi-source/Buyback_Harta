@@ -3587,12 +3587,13 @@ class FilamentDashboardTest extends TestCase
             'received',
         );
         $departmentAssignedActive->update(['department_id' => $retail->department_id]);
-        $this->createDashboardTransaction(
+        $adminTransaction = $this->createDashboardTransaction(
             $departmentAdministrator,
             $channelId,
             'BB-ADMIN-CREATED',
             'received',
         );
+        $adminTransaction->update(['department_id' => $mis->department_id]);
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($operator);
@@ -3660,14 +3661,11 @@ class FilamentDashboardTest extends TestCase
             $transactionFilters->instance()->getTable()->getFilter('department_id')->getOptions(),
         );
         $this->assertSame(
-            [
-                $channelId => 'Completed Department Scope',
-                $retailOnlyChannelId => 'Retail-only Channel',
-            ],
+            [],
             $transactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
         );
         $this->assertSame(
-            [$operator->user_id => 'MIS Operator', $retailUser->user_id => 'Retail Operator'],
+            [],
             $transactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
         );
         $transactionFilters->filterTable('department_id', $mis->department_id);
@@ -3675,13 +3673,29 @@ class FilamentDashboardTest extends TestCase
             [$channelId => 'Completed Department Scope'],
             $transactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
         );
-        $transactionFilters->filterTable('department_id', $retail->department_id);
+        $this->assertSame(
+            [$operator->user_id => 'MIS Operator'],
+            $transactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
+        );
+        $transactionFilters
+            ->filterTable('channel_id', $channelId)
+            ->filterTable('created_by', $operator->user_id)
+            ->set('tableFilters.department_id.value', $retail->department_id);
+        $this->assertNull($transactionFilters->get('tableFilters.channel_id.value'));
+        $this->assertNull($transactionFilters->get('tableFilters.created_by.value'));
         $this->assertSame(
             [
                 $channelId => 'Completed Department Scope',
                 $retailOnlyChannelId => 'Retail-only Channel',
             ],
             $transactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+        );
+        $this->assertSame(
+            [
+                $operator->user_id => 'MIS Operator',
+                $retailUser->user_id => 'Retail Operator',
+            ],
+            $transactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
         );
         $transactionFilters->filterTable('channel_id', $retailOnlyChannelId);
         $this->assertSame(
@@ -3867,6 +3881,7 @@ class FilamentDashboardTest extends TestCase
             $transactionIds[] = DB::table('buyback_transactions')->insertGetId([
                 'transaction_number' => 'BB-CHANNEL-FILTER-00'.($index + 1),
                 'channel_id' => $channelId,
+                'department_id' => $departmentId,
                 'created_by' => $user->user_id,
                 'received_date' => $now->copy()->subDays($index)->toDateString(),
                 'letter_number' => 'LETTER-CHANNEL-FILTER-00'.($index + 1),
@@ -3892,6 +3907,7 @@ class FilamentDashboardTest extends TestCase
                 'from' => $now->toDateString(),
                 'until' => $now->toDateString(),
             ])
+            ->filterTable('department_id', $departmentId)
             ->assertCanSeeTableRecords([$transactions->get($channelIds[0])])
             ->assertCanNotSeeTableRecords([$transactions->get($channelIds[1])])
             ->filterTable('channel_id', $channelIds[0])

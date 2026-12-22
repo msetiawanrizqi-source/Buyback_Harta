@@ -32,6 +32,7 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Livewire\Component;
 
 class BuybackTransactionResource extends Resource
 {
@@ -238,6 +239,12 @@ class BuybackTransactionResource extends Resource
                     ->searchable()
                     ->preload()
                     ->visible(fn (): bool => static::isBuybackTransactionAdministrator())
+                    ->modifyFormFieldUsing(fn (Select $field): Select => $field
+                        ->live()
+                        ->afterStateUpdated(function (Component $livewire): void {
+                            $livewire->tableFilters['channel_id'] = ['value' => null];
+                            $livewire->tableFilters['created_by'] = ['value' => null];
+                        }))
                     ->query(function (Builder $query, array $data): Builder {
                         $departmentId = $data['value'] ?? null;
 
@@ -256,6 +263,11 @@ class BuybackTransactionResource extends Resource
                     ->options(fn (HasTable $livewire): array => static::buybackChannelFilterOptions($livewire))
                     ->searchable()
                     ->preload()
+                    ->modifyFormFieldUsing(fn (Select $field): Select => $field
+                        ->live()
+                        ->afterStateUpdated(function (Component $livewire): void {
+                            $livewire->tableFilters['created_by'] = ['value' => null];
+                        }))
                     ->query(function (Builder $query, array $data, HasTable $livewire): Builder {
                         $channelId = $data['value'] ?? null;
 
@@ -383,15 +395,11 @@ class BuybackTransactionResource extends Resource
         if (static::isBuybackTransactionAdministrator()) {
             $selectedDepartmentId = $livewire->getTableFilterState('department_id')['value'] ?? null;
 
-            if (filled($selectedDepartmentId)) {
-                if (! array_key_exists((int) $selectedDepartmentId, $departmentOptions)) {
-                    return [];
-                }
-
-                $departmentIds = [(int) $selectedDepartmentId];
-            } else {
-                $departmentIds = array_map('intval', array_keys($departmentOptions));
+            if (blank($selectedDepartmentId) || ! array_key_exists((int) $selectedDepartmentId, $departmentOptions)) {
+                return [];
             }
+
+            $departmentIds = [(int) $selectedDepartmentId];
         } else {
             $departmentId = auth()->user()?->department_id;
 
@@ -424,6 +432,10 @@ class BuybackTransactionResource extends Resource
     {
         $transactions = static::getEloquentQuery();
         $departmentId = $livewire->getTableFilterState('department_id')['value'] ?? null;
+
+        if (static::isBuybackTransactionAdministrator() && blank($departmentId)) {
+            return [];
+        }
 
         if (filled($departmentId)) {
             if (! array_key_exists((int) $departmentId, static::buybackDepartmentFilterOptions())) {
