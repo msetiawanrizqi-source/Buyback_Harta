@@ -13,7 +13,8 @@
 <div
     class="admin-sidebar-profile"
     x-data="{
-        profileModalShouldOpen: @js($profileErrors !== [])
+        profileModalShouldOpen: @js($profileErrors !== []),
+        changePassword: @js(! empty($profileErrors['current_password']) || ! empty($profileErrors['password']))
     }"
     x-init="$nextTick(() => { if (profileModalShouldOpen) $refs.profileModal.showModal() })"
 >
@@ -70,35 +71,53 @@
                 @endif
             </label>
 
-            <label class="grid gap-y-1.5 text-sm font-medium text-gray-700 dark:text-gray-200">
-                <span>Password lama</span>
-                <x-filament::input.wrapper>
-                    <x-filament::input
-                        name="current_password"
-                        type="password"
-                        autocomplete="current-password"
-                    />
-                </x-filament::input.wrapper>
-                @if (! empty($profileErrors['current_password']))
-                    <span class="text-sm text-danger-600 dark:text-danger-400">{{ $profileErrors['current_password'][0] }}</span>
-                @endif
-            </label>
+            <div>
+                <x-filament::button
+                    type="button"
+                    color="gray"
+                    outlined
+                    icon="heroicon-o-key"
+                    x-on:click="changePassword = !changePassword"
+                    x-bind:aria-expanded="changePassword"
+                    aria-controls="admin-profile-password-fields"
+                >
+                    <span x-text="changePassword ? 'Batal ubah password' : 'Ganti password'">Ganti password</span>
+                </x-filament::button>
 
-            <label class="grid gap-y-1.5 text-sm font-medium text-gray-700 dark:text-gray-200">
-                <span>Password baru</span>
-                <x-filament::input.wrapper>
-                    <x-filament::input
-                        name="password"
-                        type="password"
-                        autocomplete="new-password"
-                        minlength="12"
-                    />
-                </x-filament::input.wrapper>
-                <span class="text-xs font-normal text-gray-500 dark:text-gray-400">Kosongkan jika tidak ingin mengganti password. Minimal 12 karakter.</span>
-                @if (! empty($profileErrors['password']))
-                    <span class="text-sm font-normal text-danger-600 dark:text-danger-400">{{ $profileErrors['password'][0] }}</span>
-                @endif
-            </label>
+                <template x-if="changePassword">
+                    <div id="admin-profile-password-fields" class="mt-4 space-y-4">
+                        <label class="grid gap-y-1.5 text-sm font-medium text-gray-700 dark:text-gray-200">
+                            <span>Password lama</span>
+                            <x-filament::input.wrapper>
+                                <x-filament::input
+                                    name="current_password"
+                                    type="password"
+                                    autocomplete="current-password"
+                                />
+                            </x-filament::input.wrapper>
+                            @if (! empty($profileErrors['current_password']))
+                                <span class="text-sm text-danger-600 dark:text-danger-400">{{ $profileErrors['current_password'][0] }}</span>
+                            @endif
+                        </label>
+
+                        <label class="grid gap-y-1.5 text-sm font-medium text-gray-700 dark:text-gray-200">
+                            <span>Password baru</span>
+                            <x-filament::input.wrapper>
+                                <x-filament::input
+                                    name="password"
+                                    type="password"
+                                    autocomplete="new-password"
+                                    minlength="12"
+                                />
+                            </x-filament::input.wrapper>
+                            <span class="text-xs font-normal text-gray-500 dark:text-gray-400">Minimal 12 karakter.</span>
+                            @if (! empty($profileErrors['password']))
+                                <span class="text-sm font-normal text-danger-600 dark:text-danger-400">{{ $profileErrors['password'][0] }}</span>
+                            @endif
+                        </label>
+                    </div>
+                </template>
+            </div>
 
             <div class="flex justify-end gap-3 pt-2">
                 <x-filament::button

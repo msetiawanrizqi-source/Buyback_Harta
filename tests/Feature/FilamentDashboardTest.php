@@ -183,6 +183,9 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Pengaturan profil')
             ->assertSee('x-ref="profileModal"', false)
             ->assertSee('x-on:click="$refs.profileModal.showModal()"', false)
+            ->assertSee('changePassword: false', false)
+            ->assertSee('x-on:click="changePassword = !changePassword"', false)
+            ->assertSee('<template x-if="changePassword">', false)
             ->assertSee('name="current_password"', false)
             ->assertSee('name="password"', false);
 
@@ -216,6 +219,7 @@ class FilamentDashboardTest extends TestCase
             ->assertOk()
             ->assertSee('Password lama tidak sesuai.')
             ->assertSee('profileModalShouldOpen: true', false)
+            ->assertSee('changePassword: true', false)
             ->assertDontSee('wrong-password', false)
             ->assertDontSee('replacement-password-123', false);
 
@@ -238,6 +242,11 @@ class FilamentDashboardTest extends TestCase
                 'current_password' => 'test-password',
             ])
             ->assertSessionHasErrors(['password']);
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertSee('Password baru wajib diisi jika password lama diisi.')
+            ->assertSee('changePassword: true', false);
 
         $this->from('/admin')
             ->post(route('admin.profile.update'), [
