@@ -55,7 +55,7 @@ class AdminPanelProvider extends PanelProvider
             ->login()
             ->renderHook(
                 PanelsRenderHook::STYLES_AFTER,
-                fn (): string => '<link rel="stylesheet" href="'.asset('css/filament/admin/theme.css').'">',
+                fn (): string => view('filament.partials.admin-styles')->render(),
             )
             ->renderHook(
                 PanelsRenderHook::SIDEBAR_FOOTER,

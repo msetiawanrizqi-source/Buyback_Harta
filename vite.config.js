@@ -8,6 +8,7 @@ export default defineConfig({
         laravel({
             input: [
                 'resources/css/app.css',
+                'resources/css/filament/admin/user-profile.css',
                 'resources/js/app.js',
                 'resources/js/filament/sweet-alert.js',
                 'resources/js/filament/checklist-sort.js',
