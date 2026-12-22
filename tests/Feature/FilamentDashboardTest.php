@@ -3522,7 +3522,7 @@ class FilamentDashboardTest extends TestCase
             ['role_name' => 'Operator BB'],
             ['status' => 'active'],
         );
-        $operatorRole = AccessRole::findOrCreate('Operator BB', 'web');
+        $operatorRole = AccessRole::findOrCreate('Operator Buyback', 'web');
         $operatorRole->syncPermissions(['items.view', 'transactions.view']);
         $operator->update([
             'department_id' => $mis->department_id,
@@ -3587,6 +3587,12 @@ class FilamentDashboardTest extends TestCase
             'received',
         );
         $departmentAssignedActive->update(['department_id' => $retail->department_id]);
+        $this->createDashboardTransaction(
+            $departmentAdministrator,
+            $channelId,
+            'BB-ADMIN-CREATED',
+            'received',
+        );
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($operator);

@@ -444,6 +444,9 @@ class BuybackTransactionResource extends Resource
         }
 
         return User::query()
+            ->whereHas('roles', fn (Builder $query): Builder => $query
+                ->where('name', 'Operator Buyback')
+                ->where('status', 'active'))
             ->whereIn('user_id', $transactions->select('created_by')->distinct())
             ->orderBy('full_name')
             ->pluck('full_name', 'user_id')
