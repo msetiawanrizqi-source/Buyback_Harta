@@ -3652,6 +3652,11 @@ class FilamentDashboardTest extends TestCase
         $this->actingAs($admin);
 
         $transactionFilters = Livewire::test(ListBuybackTransactions::class);
+        $getTransactionFilterSelect = fn (string $name): Select => $transactionFilters->instance()
+            ->getTable()
+            ->getFilter($name)
+            ->getForm()
+            ->getComponents()[0];
         $this->assertSame(
             [$mis->department_id => 'MIS', $retail->department_id => 'Retail'],
             $transactionFilters->instance()->getTable()->getFilter('department_id')->getOptions(),
@@ -3662,20 +3667,20 @@ class FilamentDashboardTest extends TestCase
         );
         $this->assertSame(
             [],
-            $transactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+            $getTransactionFilterSelect('channel_id')->getOptions(),
         );
         $this->assertSame(
             [],
-            $transactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
+            $getTransactionFilterSelect('created_by')->getOptions(),
         );
         $transactionFilters->filterTable('department_id', $mis->department_id);
         $this->assertSame(
             [$channelId => 'Completed Department Scope'],
-            $transactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+            $getTransactionFilterSelect('channel_id')->getOptions(),
         );
         $this->assertSame(
             [$operator->user_id => 'MIS Operator'],
-            $transactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
+            $getTransactionFilterSelect('created_by')->getOptions(),
         );
         $transactionFilters
             ->filterTable('channel_id', $channelId)
@@ -3688,19 +3693,19 @@ class FilamentDashboardTest extends TestCase
                 $channelId => 'Completed Department Scope',
                 $retailOnlyChannelId => 'Retail-only Channel',
             ],
-            $transactionFilters->instance()->getTable()->getFilter('channel_id')->getOptions(),
+            $getTransactionFilterSelect('channel_id')->getOptions(),
         );
         $this->assertSame(
             [
                 $operator->user_id => 'MIS Operator',
                 $retailUser->user_id => 'Retail Operator',
             ],
-            $transactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
+            $getTransactionFilterSelect('created_by')->getOptions(),
         );
         $transactionFilters->filterTable('channel_id', $retailOnlyChannelId);
         $this->assertSame(
             [$retailUser->user_id => 'Retail Operator'],
-            $transactionFilters->instance()->getTable()->getFilter('created_by')->getOptions(),
+            $getTransactionFilterSelect('created_by')->getOptions(),
         );
         $transactionFilters
             ->assertCanSeeTableRecords([$retailOnlyTransaction])

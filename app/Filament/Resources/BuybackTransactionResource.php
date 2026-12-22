@@ -21,6 +21,7 @@ use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Form;
+use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Resources\Resource;
 use Filament\Support\Enums\FontWeight;
@@ -264,6 +265,9 @@ class BuybackTransactionResource extends Resource
                     ->searchable()
                     ->preload()
                     ->modifyFormFieldUsing(fn (Select $field): Select => $field
+                        ->options(fn (Get $get): array => static::buybackChannelFilterOptionsForDepartment(
+                            $get('tableFilters.department_id.value', true),
+                        ))
                         ->live()
                         ->afterStateUpdated(function (Component $livewire): void {
                             $livewire->tableFilters['created_by'] = ['value' => null];
@@ -285,6 +289,11 @@ class BuybackTransactionResource extends Resource
                     ->label('Pelaksana')
                     ->options(fn (HasTable $livewire): array => static::buybackPerformerFilterOptions($livewire))
                     ->searchable()
+                    ->modifyFormFieldUsing(fn (Select $field): Select => $field
+                        ->options(fn (Get $get): array => static::buybackPerformerFilterOptionsForFilters(
+                            $get('tableFilters.department_id.value', true),
+                            $get('tableFilters.channel_id.value', true),
+                        )))
                     ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null)
                         ? $query
                         : $query->where('created_by', $data['value'])),
@@ -390,11 +399,19 @@ class BuybackTransactionResource extends Resource
      */
     private static function buybackChannelFilterOptions(HasTable $livewire): array
     {
+        return static::buybackChannelFilterOptionsForDepartment(
+            $livewire->getTableFilterState('department_id')['value'] ?? null,
+        );
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private static function buybackChannelFilterOptionsForDepartment(int|string|null $selectedDepartmentId): array
+    {
         $departmentOptions = static::buybackDepartmentFilterOptions();
 
         if (static::isBuybackTransactionAdministrator()) {
-            $selectedDepartmentId = $livewire->getTableFilterState('department_id')['value'] ?? null;
-
             if (blank($selectedDepartmentId) || ! array_key_exists((int) $selectedDepartmentId, $departmentOptions)) {
                 return [];
             }
@@ -430,8 +447,20 @@ class BuybackTransactionResource extends Resource
      */
     private static function buybackPerformerFilterOptions(HasTable $livewire): array
     {
+        return static::buybackPerformerFilterOptionsForFilters(
+            $livewire->getTableFilterState('department_id')['value'] ?? null,
+            $livewire->getTableFilterState('channel_id')['value'] ?? null,
+        );
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private static function buybackPerformerFilterOptionsForFilters(
+        int|string|null $departmentId,
+        int|string|null $channelId,
+    ): array {
         $transactions = static::getEloquentQuery();
-        $departmentId = $livewire->getTableFilterState('department_id')['value'] ?? null;
 
         if (static::isBuybackTransactionAdministrator() && blank($departmentId)) {
             return [];
@@ -445,10 +474,11 @@ class BuybackTransactionResource extends Resource
             $transactions = static::filterBuybackTransactionsByDepartment($transactions, $departmentId);
         }
 
-        $channelId = $livewire->getTableFilterState('channel_id')['value'] ?? null;
-
         if (filled($channelId)) {
-            if (! array_key_exists((int) $channelId, static::buybackChannelFilterOptions($livewire))) {
+            if (! array_key_exists(
+                (int) $channelId,
+                static::buybackChannelFilterOptionsForDepartment($departmentId),
+            )) {
                 return [];
             }
 
