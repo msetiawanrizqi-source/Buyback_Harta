@@ -11,6 +11,7 @@ use App\Filament\Pages\InspectBuyback;
 use App\Filament\Pages\InspectionRecommendationsPage;
 use App\Filament\Pages\ManualInspectionChecklistPage;
 use App\Filament\Pages\ReceiveBuybackTransaction;
+use App\Filament\Pages\UserProfile;
 use App\Filament\Pages\VerifyBuyback;
 use App\Filament\Widgets\BuybackStats;
 use App\Filament\Widgets\RecentBuybackTransactions;
@@ -111,6 +112,7 @@ class AdminPanelProvider extends PanelProvider
                 CompleteBuyback::class,
                 ManualInspectionChecklistPage::class,
                 InspectionRecommendationsPage::class,
+                UserProfile::class,
             ])
             ->widgets([
                 BuybackStats::class,

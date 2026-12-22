@@ -17,6 +17,7 @@ use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransacti
 use App\Filament\Resources\ChannelResource\Pages\CreateChannel;
 use App\Filament\Resources\ChannelResource\Pages\ListChannels;
 use App\Filament\Resources\DepartmentResource\Pages\CreateDepartment;
+use App\Filament\Resources\DepartmentResource\Pages\EditDepartment;
 use App\Filament\Resources\DepartmentResource\Pages\ListDepartments;
 use App\Filament\Resources\GoldTypeResource\Pages\CreateGoldType;
 use App\Filament\Resources\GoldTypeResource\Pages\ListGoldTypes;
@@ -25,6 +26,7 @@ use App\Filament\Resources\PartnerResource\Pages\EditPartner;
 use App\Filament\Resources\PartnerResource\Pages\ListPartners;
 use App\Filament\Resources\RoleResource;
 use App\Filament\Resources\RoleResource\Pages\CreateRole as CreateAccessRole;
+use App\Filament\Resources\RoleResource\Pages\EditRole;
 use App\Filament\Resources\RoleResource\Pages\ListRoles;
 use App\Filament\Resources\UserResource\Pages\CreateUser;
 use App\Filament\Resources\UserResource\Pages\EditUser;
@@ -58,11 +60,13 @@ use Filament\Forms\Components\Select;
 use Filament\Pages\Auth\Login;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -119,7 +123,20 @@ class FilamentDashboardTest extends TestCase
         Livewire::test(ListDepartments::class)
             ->assertCanSeeTableRecords([$user->department])
             ->assertTableActionDoesNotExist('view')
+            ->assertTableActionDoesNotExist('delete')
             ->assertTableActionExists('edit');
+        Livewire::test(ListRoles::class)
+            ->assertTableActionDoesNotExist('delete')
+            ->assertTableActionExists('edit');
+        Livewire::test(EditDepartment::class, ['record' => $user->department->getKey()])
+            ->assertActionDoesNotExist('delete')
+            ->assertFormFieldExists('status')
+            ->assertDontSee('Delete');
+        $adminRole = AccessRole::query()->where('name', 'Administrator')->firstOrFail();
+        Livewire::test(EditRole::class, ['record' => $adminRole->getKey()])
+            ->assertActionDoesNotExist('delete')
+            ->assertFormFieldExists('status')
+            ->assertDontSee('Delete');
         Livewire::test(EditUser::class, ['record' => $user->getKey()])
             ->assertActionDoesNotExist('delete')
             ->assertDontSee('Delete');
@@ -168,7 +185,7 @@ class FilamentDashboardTest extends TestCase
         $this->assertTrue(Hash::check('12345678', $target->fresh()->password_hash));
     }
 
-    public function test_profile_can_update_username_and_password_only_with_current_password(): void
+    public function test_profile_page_updates_profile_and_separates_password_changes(): void
     {
         $user = $this->createUser('active');
 
@@ -180,46 +197,51 @@ class FilamentDashboardTest extends TestCase
         $this->actingAs($user)
             ->get('/admin')
             ->assertOk()
-            ->assertSee('Pengaturan profil')
-            ->assertSee('x-ref="profileModal"', false)
-            ->assertSee('x-on:click="$refs.profileModal.showModal()"', false)
-            ->assertSee('changePassword: false', false)
-            ->assertSee('x-on:click="changePassword = !changePassword"', false)
-            ->assertSee('<template x-if="changePassword">', false)
-            ->assertSee('name="current_password"', false)
-            ->assertSee('name="password"', false);
+            ->assertSee('/admin/profile', false)
+            ->assertDontSee('Pengaturan profil')
+            ->assertDontSee('name="current_password"', false);
 
-        $this->from('/admin')
+        $this->get('/admin/profile')
+            ->assertOk()
+            ->assertSee('Profil Pengguna')
+            ->assertSee('Informasi Profil')
+            ->assertSee('Keamanan Akun')
+            ->assertSee('Departemen')
+            ->assertSee('Ubah Password')
+            ->assertSee('name="email"', false)
+            ->assertSee('readonly', false)
+            ->assertSee('name="avatar"', false)
+            ->assertDontSee('Kelola informasi profil dan keamanan akun Anda.')
+            ->assertDontSee('JPG, PNG, atau WEBP. Maksimal 2 MB.')
+            ->assertSee('class="admin-profile-dialog"', false)
+            ->assertSee('name="current_password"', false);
+
+        $this->from('/admin/profile')
             ->post(route('admin.profile.update'), [
                 'full_name' => 'Rizqi Admin',
+                'email' => 'rizqi@example.test',
             ])
-            ->assertRedirect('/admin');
+            ->assertRedirect('/admin/profile');
 
         $this->assertDatabaseHas('users', [
             'user_id' => $user->user_id,
             'full_name' => 'Rizqi Admin',
+            'email' => $user->email,
         ]);
         $this->assertTrue(Hash::check('test-password', $user->fresh()->password_hash));
 
-        $this->get('/admin')
-            ->assertOk()
-            ->assertSee('profileModalShouldOpen: false', false)
-            ->assertSee('class="admin-sidebar-profile-avatar" aria-hidden="true">RA</div>', false);
-
-        $this->from('/admin')
-            ->post(route('admin.profile.update'), [
-                'full_name' => 'Should Not Be Saved',
+        $this->from('/admin/profile')
+            ->post(route('admin.profile.password.update'), [
                 'current_password' => 'wrong-password',
                 'password' => 'replacement-password-123',
             ])
-            ->assertRedirect('/admin')
+            ->assertRedirect('/admin/profile')
             ->assertSessionHasErrors(['current_password']);
 
-        $this->get('/admin')
+        $this->get('/admin/profile')
             ->assertOk()
             ->assertSee('Password lama tidak sesuai.')
-            ->assertSee('profileModalShouldOpen: true', false)
-            ->assertSee('changePassword: true', false)
+            ->assertSee('x-init="$nextTick(() => { if (true) $refs.passwordModal.showModal() })"', false)
             ->assertDontSee('wrong-password', false)
             ->assertDontSee('replacement-password-123', false);
 
@@ -229,34 +251,42 @@ class FilamentDashboardTest extends TestCase
         ]);
         $this->assertTrue(Hash::check('test-password', $user->fresh()->password_hash));
 
-        $this->from('/admin')
-            ->post(route('admin.profile.update'), [
-                'full_name' => 'Rizqi Admin',
-                'password' => 'replacement-password-123',
-            ])
-            ->assertSessionHasErrors(['current_password']);
-
-        $this->from('/admin')
-            ->post(route('admin.profile.update'), [
-                'full_name' => 'Rizqi Admin',
-                'current_password' => 'test-password',
-            ])
-            ->assertSessionHasErrors(['password']);
-
-        $this->get('/admin')
-            ->assertOk()
-            ->assertSee('Password baru wajib diisi jika password lama diisi.')
-            ->assertSee('changePassword: true', false);
-
-        $this->from('/admin')
-            ->post(route('admin.profile.update'), [
-                'full_name' => 'Updated Profile Name',
+        $this->from('/admin/profile')
+            ->post(route('admin.profile.password.update'), [
                 'current_password' => 'test-password',
                 'password' => 'replacement-password-123',
             ])
-            ->assertRedirect('/admin');
+            ->assertRedirect('/admin/profile');
 
         $this->assertTrue(Hash::check('replacement-password-123', $user->fresh()->password_hash));
+    }
+
+    public function test_profile_avatar_upload_is_stored_and_used_by_filament(): void
+    {
+        Storage::fake('public');
+        $user = $this->createUser('active');
+
+        $this->actingAs($user)
+            ->from('/admin/profile')
+            ->post(route('admin.profile.update'), [
+                'full_name' => $user->full_name,
+                'email' => $user->email,
+                'avatar' => UploadedFile::fake()->createWithContent(
+                    'avatar.png',
+                    file_get_contents(public_path('images/hartadinata-favicon.png')),
+                ),
+            ])
+            ->assertRedirect('/admin/profile');
+
+        $avatarPath = "avatars/{$user->getKey()}.png";
+        Storage::disk('public')->assertExists($avatarPath);
+        $this->assertStringContainsString($avatarPath, $user->fresh()->profileAvatarUrl());
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->assertSame(
+            $user->fresh()->profileAvatarUrl(),
+            Filament::getUserAvatarUrl($user->fresh()),
+        );
     }
 
     public function test_default_user_avatar_uses_hartadinata_brand_colors(): void

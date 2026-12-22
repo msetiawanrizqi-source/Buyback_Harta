@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Permission as SpatiePermission;
 use Spatie\Permission\Traits\HasRoles;
 
@@ -25,7 +26,24 @@ class User extends Authenticatable implements FilamentUser, HasName
     /** @use HasFactory<UserFactory> */
     use HasFactory, HasRoles, Notifiable;
 
+    public const PROFILE_AVATAR_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
+
     protected $primaryKey = 'user_id';
+
+    public function profileAvatarUrl(): ?string
+    {
+        $disk = Storage::disk('public');
+
+        foreach (self::PROFILE_AVATAR_EXTENSIONS as $extension) {
+            $path = "avatars/{$this->getKey()}.{$extension}";
+
+            if ($disk->exists($path)) {
+                return $disk->url($path);
+            }
+        }
+
+        return null;
+    }
 
     public function department(): BelongsTo
     {

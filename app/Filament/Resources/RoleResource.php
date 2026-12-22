@@ -13,7 +13,6 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
-use Filament\Tables\Actions\DeleteAction;
 use Filament\Tables\Actions\EditAction;
 use Filament\Tables\Actions\ViewAction;
 use Filament\Tables\Columns\TextColumn;
@@ -340,8 +339,6 @@ class RoleResource extends Resource
                         return $data;
                     }),
                 EditAction::make(),
-                DeleteAction::make()
-                    ->visible(fn (AccessRole $record): bool => (int) $record->users_count === 0),
             ]);
     }
 
