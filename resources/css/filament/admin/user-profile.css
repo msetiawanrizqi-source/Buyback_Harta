@@ -12,21 +12,80 @@
     flex: none;
 }
 
+.admin-sidebar-profile-identity {
+    display: flex;
+    min-width: 0;
+    width: 100%;
+    align-items: center;
+    gap: 0.5rem;
+    border: 0;
+    background: transparent;
+    padding: 0.05rem 0 0.45rem;
+    text-align: left;
+    text-decoration: none;
+}
+
+.admin-sidebar-profile-identity svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+}
+
+.admin-sidebar-profile-identity:hover .admin-sidebar-profile-edit-icon,
+.admin-sidebar-profile-identity:focus-visible .admin-sidebar-profile-edit-icon {
+    color: #9a7628;
+}
+
+.admin-sidebar-profile-edit-icon {
+    color: #8d8779;
+    transition: color 150ms ease;
+}
+
 .admin-sidebar-profile-avatar {
     display: flex;
     width: 2.75rem;
     height: 2.75rem;
-    flex: none;
+    flex: 0 0 2.75rem;
     overflow: hidden;
     align-items: center;
     justify-content: center;
+    border: 1px solid rgb(255 216 77 / 36%);
     border-radius: 9999px;
+    background: #d4af37;
+    color: #211f1a;
+    font-size: 0.9rem;
+    font-weight: 700;
 }
 
 .admin-sidebar-profile-avatar img {
     width: 100%;
     height: 100%;
     object-fit: cover;
+}
+
+.admin-sidebar-profile-copy {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 0.1rem;
+}
+
+.admin-sidebar-profile-copy span,
+.admin-sidebar-profile-copy small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.admin-sidebar-profile-copy span {
+    color: #29261f;
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.admin-sidebar-profile-copy small {
+    color: #746d5f;
+    font-size: 0.68rem;
 }
 
 .admin-profile-avatar-camera svg,
@@ -339,6 +398,19 @@
     border-color: #397c49;
     background: #18351f;
     color: #a7d7b1;
+}
+
+.dark .admin-sidebar-profile-copy span {
+    color: #f4efe2;
+}
+
+.dark .admin-sidebar-profile-copy small {
+    color: #c3b99f;
+}
+
+.dark .admin-sidebar-profile-identity:hover .admin-sidebar-profile-edit-icon,
+.dark .admin-sidebar-profile-identity:focus-visible .admin-sidebar-profile-edit-icon {
+    color: #ffdc62;
 }
 
 .dark .admin-profile-banner {
