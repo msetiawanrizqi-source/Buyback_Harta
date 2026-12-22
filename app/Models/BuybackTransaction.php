@@ -202,6 +202,11 @@ class BuybackTransaction extends Model
         return 'gray';
     }
 
+    public function isCompleted(): bool
+    {
+        return $this->transaction_status === 'completed';
+    }
+
     public function isWorkflowStale(): bool
     {
         return in_array($this->transaction_status, ['received', 'in_progress', 'in_inspection'], true)

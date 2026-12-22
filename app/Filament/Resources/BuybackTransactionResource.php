@@ -316,6 +316,7 @@ class BuybackTransactionResource extends Resource
                     ->icon('heroicon-o-eye')
                     ->url(fn (BuybackTransaction $record): string => BuybackTransactionDetails::getUrl([
                         'record' => $record->getKey(),
+                        'from' => 'transactions',
                     ])),
                 DeleteAction::make()
                     ->using(fn (BuybackTransaction $record): bool => $record->deleteWithItems())

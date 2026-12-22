@@ -39,25 +39,27 @@
                 tag="a"
                 color="gray"
                 icon="heroicon-o-arrow-left"
-                href="{{ \App\Filament\Resources\BuybackTransactionResource::getUrl('index') }}"
+                href="{{ $this->backUrl() }}"
             >
                 Kembali ke daftar transaksi
             </x-filament::button>
         </section>
 
-        <section class="buyback-printer-bar">
-            <x-filament::button
-                tag="a"
-                color="primary"
-                icon="heroicon-o-printer"
-                size="sm"
-                href="{{ route('buyback.transactions.receipt.device', ['transaction' => $transaction->getKey()]) }}"
-                target="_blank"
-                rel="noopener"
-            >
-                Pilih Printer & Cetak Dokumen
-            </x-filament::button>
-        </section>
+        @if ($transaction->isCompleted())
+            <section class="buyback-printer-bar">
+                <x-filament::button
+                    tag="a"
+                    color="primary"
+                    icon="heroicon-o-printer"
+                    size="sm"
+                    href="{{ route('buyback.transactions.receipt.device', ['transaction' => $transaction->getKey()]) }}"
+                    target="_blank"
+                    rel="noopener"
+                >
+                    Pilih Printer & Cetak Dokumen
+                </x-filament::button>
+            </section>
+        @endif
 
         <section class="buyback-transaction-summary" aria-label="Informasi transaksi">
             <div>

@@ -2,6 +2,8 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Resources\BuybackItemResource;
+use App\Filament\Resources\BuybackTransactionResource;
 use App\Models\BuybackTransaction;
 use App\Models\Inspection;
 use App\Models\InspectionDetail;
@@ -26,6 +28,9 @@ class BuybackTransactionDetails extends Page
     #[Locked]
     public int $transactionId;
 
+    #[Locked]
+    public string $returnTo = 'transactions';
+
     public function mount(int $record): void
     {
         abort_unless(
@@ -36,8 +41,22 @@ class BuybackTransactionDetails extends Page
         abort_unless($record > 0, 404);
 
         $this->transactionId = $record;
+        $this->returnTo = match (request()->query('from')) {
+            'completed' => 'completed',
+            'dashboard' => 'dashboard',
+            default => 'transactions',
+        };
 
         $this->transaction;
+    }
+
+    public function backUrl(): string
+    {
+        return match ($this->returnTo) {
+            'completed' => BuybackItemResource::getUrl('index'),
+            'dashboard' => Dashboard::getUrl(),
+            default => BuybackTransactionResource::getUrl('index'),
+        };
     }
 
     #[Computed]

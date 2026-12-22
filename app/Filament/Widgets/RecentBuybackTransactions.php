@@ -229,6 +229,7 @@ class RecentBuybackTransactions extends BaseWidget
                     ->icon('heroicon-o-eye')
                     ->url(fn (BuybackTransaction $record): string => BuybackTransactionDetails::getUrl([
                         'record' => $record->getKey(),
+                        'from' => 'dashboard',
                     ])),
             ])
             ->defaultSort('received_date', 'desc')

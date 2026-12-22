@@ -11,7 +11,7 @@ class PrinterController extends Controller
 {
     public function receipt(BuybackTransaction $transaction, Printer $printer): View
     {
-        $this->authorizeTransactionView();
+        $this->authorizeTransactionPrint($transaction);
         abort_unless($printer->status === 'active', 404);
 
         return $this->renderReceipt($transaction);
@@ -19,7 +19,7 @@ class PrinterController extends Controller
 
     public function deviceReceipt(BuybackTransaction $transaction): View
     {
-        $this->authorizeTransactionView();
+        $this->authorizeTransactionPrint($transaction);
 
         return $this->renderReceipt($transaction);
     }
@@ -52,5 +52,11 @@ class PrinterController extends Controller
             auth()->user()?->can('dashboard.view') || auth()->user()?->can('transactions.view'),
             403,
         );
+    }
+
+    private function authorizeTransactionPrint(BuybackTransaction $transaction): void
+    {
+        $this->authorizeTransactionView();
+        abort_unless($transaction->isCompleted(), 403);
     }
 }

@@ -107,6 +107,13 @@
                                 maxlength="191"
                                 readonly
                             />
+                            <x-slot name="suffix">
+                                <x-filament::icon
+                                    icon="heroicon-o-lock-closed"
+                                    class="h-4 w-4 text-gray-400 pointer-events-none"
+                                    aria-hidden="true"
+                                />
+                            </x-slot>
                         </x-filament::input.wrapper>
                         @if (! empty($profileErrors['email']))
                             <span class="admin-profile-error">{{ $profileErrors['email'][0] }}</span>

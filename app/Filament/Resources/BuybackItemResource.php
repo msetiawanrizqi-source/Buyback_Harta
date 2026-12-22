@@ -177,6 +177,7 @@ class BuybackItemResource extends Resource
                         || auth()->user()?->can('transactions.view'))
                     ->url(fn (BuybackTransaction $record): string => BuybackTransactionDetails::getUrl([
                         'record' => $record->getKey(),
+                        'from' => 'completed',
                     ])),
             ])
             ->defaultSort(

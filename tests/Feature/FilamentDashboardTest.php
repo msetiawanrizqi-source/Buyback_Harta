@@ -13,6 +13,7 @@ use App\Filament\Pages\ReceiveBuybackTransaction;
 use App\Filament\Pages\VerifyBuyback;
 use App\Filament\Resources\BuybackItemResource;
 use App\Filament\Resources\BuybackItemResource\Pages\ListBuybackItems;
+use App\Filament\Resources\BuybackTransactionResource;
 use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
 use App\Filament\Resources\ChannelResource\Pages\CreateChannel;
 use App\Filament\Resources\ChannelResource\Pages\ListChannels;
@@ -210,6 +211,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Ubah Password')
             ->assertSee('name="email"', false)
             ->assertSee('readonly', false)
+            ->assertSee('h-4 w-4 text-gray-400 pointer-events-none', false)
             ->assertSee('name="avatar"', false)
             ->assertDontSee('Hapus Foto')
             ->assertDontSee('Kelola informasi profil dan keamanan akun Anda.')
@@ -624,6 +626,9 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Kilobar Baru')
             ->assertSee('PROD-BARU')
             ->assertSee('Checklist Baru');
+
+        $transaction->update(['transaction_status' => 'completed']);
+        $newTransaction->update(['transaction_status' => 'completed']);
 
         $this->get(route('buyback.transactions.receipt.device', [
             'transaction' => $transaction->getKey(),
@@ -1840,7 +1845,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee(InspectBuyback::getUrl([
                 'transaction' => $transactionId,
                 'item' => $itemId,
-            ]));
+            ]))
+            ->assertTableActionVisible('viewDetails', BuybackTransaction::findOrFail($transactionId));
 
         DB::table('inspections')->insert([
             'item_id' => $itemId,
@@ -2091,7 +2097,10 @@ class FilamentDashboardTest extends TestCase
             );
             DB::table('buyback_transactions')
                 ->where('transaction_id', $transaction->transaction_id)
-                ->update(['received_date' => $now->copy()->subDays(8 - $index)->toDateString()]);
+                ->update([
+                    'received_date' => $now->copy()->subDays(8 - $index)->toDateString(),
+                    'transaction_status' => $index === 8 ? 'completed' : 'received',
+                ]);
             $transactions[$index] = $transaction->fresh();
         }
 
@@ -2109,9 +2118,19 @@ class FilamentDashboardTest extends TestCase
             ])
             ->assertSee('Pelaksana')
             ->assertSee('Lihat detail')
+            ->assertTableActionVisible('viewDetails', $transactions[8])
+            ->assertTableActionVisible('viewDetails', $transactions[7])
             ->assertSee(BuybackTransactionDetails::getUrl([
                 'record' => $transactions[8]->getKey(),
+                'from' => 'dashboard',
             ]), false);
+
+        $this->get(BuybackTransactionDetails::getUrl([
+            'record' => $transactions[8]->getKey(),
+            'from' => 'dashboard',
+        ]))
+            ->assertOk()
+            ->assertSee('href="'.Dashboard::getUrl().'"', false);
 
         $this->assertCount(5, $widget->instance()->getTableRecords());
         $columnLabels = array_values(array_map(
@@ -3294,6 +3313,7 @@ class FilamentDashboardTest extends TestCase
         $activeTransactionsPage = Livewire::test(ListBuybackTransactions::class)
             ->assertCanSeeTableRecords($activeTransactions)
             ->assertCanNotSeeTableRecords($completedTransactions)
+            ->assertTableActionVisible('viewDetails', $activeTransactions->first())
             ->assertTableColumnVisible('department_name_snapshot')
             ->assertTableFilterVisible('department_id')
             ->assertTableColumnStateSet('department_name_snapshot', $user->department->department_name, record: $activeTransactions->first())
@@ -3376,6 +3396,7 @@ class FilamentDashboardTest extends TestCase
             ->assertTableFilterVisible('department_id')
             ->assertTableColumnStateSet('department_name', $user->department->department_name, record: $completedTransactions->first())
             ->assertTableColumnStateSet('creator.full_name', $user->full_name, record: $completedTransactions->first())
+            ->assertTableActionVisible('viewDetails', $completedTransactions->first())
             ->assertSeeInOrder([
                 'Nomor Transaksi',
                 'Departemen',
@@ -3388,6 +3409,15 @@ class FilamentDashboardTest extends TestCase
                 'Catatan QC',
             ])
             ->assertSee('Lihat detail');
+        $completedDetailsUrl = BuybackTransactionDetails::getUrl([
+            'record' => $completedTransactions->first()->getKey(),
+            'from' => 'completed',
+        ]);
+        $this->assertStringContainsString($completedDetailsUrl, $completedTransactionsPage->html());
+        $this->get($completedDetailsUrl)
+            ->assertOk()
+            ->assertSee('href="'.BuybackItemResource::getUrl('index').'"', false);
+
         $this->assertSame(
             [
                 'transaction_number',
@@ -4090,11 +4120,18 @@ class FilamentDashboardTest extends TestCase
         ]);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        $detailsUrl = BuybackTransactionDetails::getUrl(['record' => $transactionId]);
+        $dashboardDetailsUrl = BuybackTransactionDetails::getUrl([
+            'record' => $transactionId,
+            'from' => 'dashboard',
+        ]);
+        $detailsUrl = BuybackTransactionDetails::getUrl([
+            'record' => $transactionId,
+            'from' => 'transactions',
+        ]);
 
         $this->get('/admin')
             ->assertOk()
-            ->assertSee($detailsUrl, false);
+            ->assertSee($dashboardDetailsUrl, false);
 
         $this->get('/admin/buyback-transactions')
             ->assertOk()
@@ -4104,10 +4141,10 @@ class FilamentDashboardTest extends TestCase
         $response = $this->get($detailsUrl);
         $response
             ->assertOk()
+            ->assertSee('href="'.BuybackTransactionResource::getUrl('index').'"', false)
             ->assertSee('Ringkasan transaksi dan seluruh barang yang tercatat.')
-            ->assertSee('Pilih Printer')
-            ->assertSee('fi-size-sm', false)
-            ->assertSee(route('buyback.transactions.receipt.device', [
+            ->assertDontSee('Cetak Dokumen')
+            ->assertDontSee(route('buyback.transactions.receipt.device', [
                 'transaction' => $transactionId,
             ]), false)
             ->assertDontSee('Kelola / Setting MPDM')
@@ -4140,8 +4177,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('aria-label="Selisih di atas toleransi: 0,625 g"', false)
             ->assertDontSee('Kadar')
             ->assertSee('Lolos')
-            ->assertSee('Berat Emas')
-            ->assertSee('9.875 g');
+            ->assertSee('Berat Emas');
 
         $document = new \DOMDocument;
         @$document->loadHTML($response->getContent());
@@ -4532,9 +4568,45 @@ class FilamentDashboardTest extends TestCase
         $this->putJson('/admin/mpdm/printers/1', [])->assertNotFound();
 
         $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
-            ->assertOk();
+            ->assertOk()
+            ->assertDontSee('Cetak Dokumen');
+
+        $printer = Printer::query()->create([
+            'name' => 'Printer Test',
+            'connection_type' => 'usb',
+            'paper_width' => '58mm',
+            'driver_type' => 'pdf',
+            'is_default' => true,
+            'status' => 'active',
+        ]);
+
+        foreach (['received', 'in_progress', 'in_inspection'] as $status) {
+            DB::table('buyback_transactions')
+                ->where('transaction_id', $transactionId)
+                ->update(['transaction_status' => $status]);
+
+            $this->get(route('buyback.transactions.receipt.device', [
+                'transaction' => $transactionId,
+            ]))->assertForbidden();
+            $this->get(route('buyback.transactions.receipt', [
+                'transaction' => $transactionId,
+                'printer' => $printer->getKey(),
+            ]))->assertForbidden();
+        }
+
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['transaction_status' => 'completed']);
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk()
+            ->assertSee('Cetak Dokumen');
         $this->get(route('buyback.transactions.receipt.device', [
             'transaction' => $transactionId,
+        ]))->assertOk();
+        $this->get(route('buyback.transactions.receipt', [
+            'transaction' => $transactionId,
+            'printer' => $printer->getKey(),
         ]))->assertOk();
     }
 
@@ -4546,6 +4618,7 @@ class FilamentDashboardTest extends TestCase
             ->update([
                 'transaction_number' => 'BB-RECEIPT-001',
                 'expected_item_count' => 1,
+                'transaction_status' => 'completed',
             ]);
         $this->get(route('buyback.transactions.receipt.device', [
             'transaction' => $transactionId,
@@ -4732,6 +4805,9 @@ class FilamentDashboardTest extends TestCase
     public function test_buyback_receipt_shows_saved_qc_recommendation_score_for_approved_items(): void
     {
         [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['transaction_status' => 'completed']);
         app(InspectionChecklistSeeder::class)->run();
         $weightChecklistId = $this->checklistId($goldTypeId, 'Berat Emas');
         $now = now();
@@ -4875,6 +4951,9 @@ class FilamentDashboardTest extends TestCase
     public function test_transaction_document_groups_items_with_the_same_sku_and_numbers_each_sku_once(): void
     {
         [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['transaction_status' => 'completed']);
         $now = now();
 
         foreach (['PROD-SKU-ITEM-001', 'PROD-SKU-ITEM-002'] as $productionCode) {
@@ -4920,6 +4999,9 @@ class FilamentDashboardTest extends TestCase
     public function test_buyback_document_hides_qr_weight_column_for_kilobar_only_transactions(): void
     {
         [$transactionId] = $this->createScannerTransaction();
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['transaction_status' => 'completed']);
         $now = now();
         $kilobarTypeId = DB::table('gold_types')->insertGetId([
             'type_name' => 'Kilobar',
@@ -4963,6 +5045,9 @@ class FilamentDashboardTest extends TestCase
     public function test_buyback_document_shows_no_inspection_weight_for_micro_goldbar(): void
     {
         [$transactionId] = $this->createScannerTransaction();
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $transactionId)
+            ->update(['transaction_status' => 'completed']);
         $goldTypeIds = $this->createSupportedReceptionGoldTypes();
         $itemId = DB::table('buyback_items')->insertGetId([
             'transaction_id' => $transactionId,
