@@ -5,11 +5,14 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\Concerns\AuthorizesFilamentResource;
 use App\Filament\Resources\UserResource\Pages;
 use App\Models\User;
+use Filament\Forms\Components\Actions\Action as FormAction;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Form;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
@@ -73,8 +76,33 @@ class UserResource extends Resource
                             ->revealable()
                             ->minLength(12)
                             ->maxLength(255)
-                            ->required(fn (string $operation): bool => $operation === 'create')
-                            ->dehydrated(fn (?string $state): bool => filled($state)),
+                            ->required()
+                            ->visible(fn (string $operation): bool => $operation === 'create'),
+                        Placeholder::make('password_reset')
+                            ->label('Password')
+                            ->key('password_reset')
+                            ->content('')
+                            ->hintAction(
+                                FormAction::make('resetPassword')
+                                    ->label('Reset password')
+                                    ->button()
+                                    ->icon('heroicon-o-key')
+                                    ->color('warning')
+                                    ->requiresConfirmation()
+                                    ->modalHeading('Reset password pengguna?')
+                                    ->modalDescription('Password pengguna akan diatur menjadi 12345678.')
+                                    ->modalSubmitActionLabel('Reset password')
+                                    ->action(function (User $record): void {
+                                        $record->password_hash = '12345678';
+                                        $record->save();
+
+                                        Notification::make()
+                                            ->title('Password berhasil direset ke 12345678.')
+                                            ->success()
+                                            ->send();
+                                    }),
+                            )
+                            ->visible(fn (string $operation): bool => $operation === 'edit'),
                         Select::make('status')
                             ->label('Status')
                             ->options([

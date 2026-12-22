@@ -1,44 +1,129 @@
 @php
     $user = filament()->auth()->user();
+    $profileErrors = session('profile_errors', []);
+    $initials = str(filament()->getUserName($user))
+        ->trim()
+        ->explode(' ')
+        ->filter()
+        ->take(2)
+        ->map(fn (string $segment): string => mb_strtoupper(mb_substr($segment, 0, 1)))
+        ->join('');
 @endphp
 
 <div
     class="admin-sidebar-profile"
     x-data="{
-        theme: localStorage.getItem('theme') || @js(filament()->getDefaultThemeMode()->value),
-        toggleTheme() {
-            this.theme = this.theme === 'dark' ? 'light' : 'dark'
-            window.dispatchEvent(new CustomEvent('theme-changed', { detail: this.theme }))
-        },
+        profileModalShouldOpen: @js($profileErrors !== [])
     }"
+    x-init="$nextTick(() => { if (profileModalShouldOpen) $refs.profileModal.showModal() })"
 >
-    <div class="admin-sidebar-profile-identity">
-        <x-filament-panels::avatar.user :user="$user" />
+    <button
+        class="admin-sidebar-profile-identity"
+        type="button"
+        x-on:click="$refs.profileModal.showModal()"
+        aria-haspopup="dialog"
+        aria-controls="admin-profile-dialog"
+        aria-label="Ubah profil"
+    >
+        <div class="admin-sidebar-profile-avatar" aria-hidden="true">{{ $initials }}</div>
         <div class="admin-sidebar-profile-copy">
             <span>{{ filament()->getUserName($user) }}</span>
             <small>{{ $user->role?->role_name ?? 'Pengguna' }}</small>
         </div>
-        @if (filament()->hasProfile())
-            <a
-                class="admin-sidebar-profile-account"
-                href="{{ filament()->getProfileUrl() }}"
-                aria-label="Buka profil"
-            >
-                <x-filament::icon icon="heroicon-o-user" class="h-4 w-4" />
-            </a>
-        @endif
-    </div>
+        <x-filament::icon icon="heroicon-o-pencil-square" class="admin-sidebar-profile-edit-icon h-4 w-4" />
+    </button>
+
+    <dialog
+        id="admin-profile-dialog"
+        x-ref="profileModal"
+        class="admin-profile-dialog"
+        aria-labelledby="admin-profile-dialog-title"
+        x-on:click.self="$refs.profileModal.close()"
+    >
+        <header class="mb-5 flex items-start justify-between gap-4">
+            <div>
+                <h2 id="admin-profile-dialog-title" class="text-lg font-semibold">Pengaturan profil</h2>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Ubah username atau perbarui password akun.</p>
+            </div>
+            <button type="button" class="admin-profile-dialog-close" x-on:click="$refs.profileModal.close()" aria-label="Tutup">
+                <x-filament::icon icon="heroicon-o-x-mark" class="h-5 w-5" />
+            </button>
+        </header>
+
+        <form method="POST" action="{{ route('admin.profile.update') }}" class="space-y-4">
+            @csrf
+
+            <label class="grid gap-y-1.5 text-sm font-medium text-gray-700 dark:text-gray-200">
+                <span>Username</span>
+                <x-filament::input.wrapper>
+                    <x-filament::input
+                        name="full_name"
+                        type="text"
+                        :value="old('full_name', $user->full_name)"
+                        autocomplete="name"
+                        maxlength="150"
+                        required
+                    />
+                </x-filament::input.wrapper>
+                @if (! empty($profileErrors['full_name']))
+                    <span class="text-sm text-danger-600 dark:text-danger-400">{{ $profileErrors['full_name'][0] }}</span>
+                @endif
+            </label>
+
+            <label class="grid gap-y-1.5 text-sm font-medium text-gray-700 dark:text-gray-200">
+                <span>Password lama</span>
+                <x-filament::input.wrapper>
+                    <x-filament::input
+                        name="current_password"
+                        type="password"
+                        autocomplete="current-password"
+                    />
+                </x-filament::input.wrapper>
+                @if (! empty($profileErrors['current_password']))
+                    <span class="text-sm text-danger-600 dark:text-danger-400">{{ $profileErrors['current_password'][0] }}</span>
+                @endif
+            </label>
+
+            <label class="grid gap-y-1.5 text-sm font-medium text-gray-700 dark:text-gray-200">
+                <span>Password baru</span>
+                <x-filament::input.wrapper>
+                    <x-filament::input
+                        name="password"
+                        type="password"
+                        autocomplete="new-password"
+                        minlength="12"
+                    />
+                </x-filament::input.wrapper>
+                <span class="text-xs font-normal text-gray-500 dark:text-gray-400">Kosongkan jika tidak ingin mengganti password. Minimal 12 karakter.</span>
+                @if (! empty($profileErrors['password']))
+                    <span class="text-sm font-normal text-danger-600 dark:text-danger-400">{{ $profileErrors['password'][0] }}</span>
+                @endif
+            </label>
+
+            <div class="flex justify-end gap-3 pt-2">
+                <x-filament::button
+                    type="button"
+                    color="gray"
+                    outlined
+                    x-on:click="$refs.profileModal.close()"
+                >
+                    Batal
+                </x-filament::button>
+                <x-filament::button type="submit">Simpan perubahan</x-filament::button>
+            </div>
+        </form>
+    </dialog>
 
     @if (filament()->hasDarkMode() && ! filament()->hasDarkModeForced())
         <button
             class="admin-sidebar-profile-action"
             type="button"
-            x-on:click="toggleTheme()"
-            x-bind:aria-label="theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+            x-on:click="window.dispatchEvent(new CustomEvent('theme-changed', { detail: $store.theme === 'dark' ? 'light' : 'dark' }))"
+            x-bind:aria-label="$store.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
         >
-            <x-filament::icon icon="heroicon-o-sun" class="h-4 w-4" x-show="theme !== 'dark'" />
-            <x-filament::icon icon="heroicon-o-moon" class="h-4 w-4" x-show="theme === 'dark'" x-cloak />
-            <span x-text="theme === 'dark' ? 'Light theme' : 'Dark theme'"></span>
+            <x-filament::icon icon="heroicon-o-sun" class="h-4 w-4" x-show="$store.theme !== 'dark'" />
+            <x-filament::icon icon="heroicon-o-moon" class="h-4 w-4" x-show="$store.theme === 'dark'" x-cloak />
+            <span x-text="$store.theme === 'dark' ? 'Light theme' : 'Dark theme'">{{ filament()->getDefaultThemeMode()->value === 'dark' ? 'Light theme' : 'Dark theme' }}</span>
         </button>
     @endif
 

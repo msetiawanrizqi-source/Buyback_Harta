@@ -27,6 +27,7 @@ use App\Filament\Resources\RoleResource;
 use App\Filament\Resources\RoleResource\Pages\CreateRole as CreateAccessRole;
 use App\Filament\Resources\RoleResource\Pages\ListRoles;
 use App\Filament\Resources\UserResource\Pages\CreateUser;
+use App\Filament\Resources\UserResource\Pages\EditUser;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Filament\Widgets\BuybackStats;
 use App\Filament\Widgets\RecentBuybackTransactions;
@@ -119,6 +120,134 @@ class FilamentDashboardTest extends TestCase
             ->assertCanSeeTableRecords([$user->department])
             ->assertTableActionDoesNotExist('view')
             ->assertTableActionExists('edit');
+        Livewire::test(EditUser::class, ['record' => $user->getKey()])
+            ->assertActionDoesNotExist('delete')
+            ->assertDontSee('Delete');
+    }
+
+    public function test_user_edit_shows_a_reset_password_action_instead_of_password_field(): void
+    {
+        $target = $this->createUser('active');
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($target);
+
+        $editPage = Livewire::test(EditUser::class, ['record' => $target->getKey()]);
+        $passwordComponent = $editPage->instance()->form->getComponent('password_reset');
+        $resetPasswordAction = $passwordComponent?->getAction('resetPassword');
+
+        $this->assertNotNull($passwordComponent);
+        $this->assertNotNull($resetPasswordAction);
+        $this->assertSame('Reset password', $resetPasswordAction->getLabel());
+        $this->assertTrue($resetPasswordAction->isVisible());
+        $this->assertSame('Reset password pengguna?', $resetPasswordAction->getModalHeading());
+        $this->assertSame('Password pengguna akan diatur menjadi 12345678.', $resetPasswordAction->getModalDescription());
+        $editPage->assertSee('Reset password');
+
+        Livewire::test(CreateUser::class)
+            ->assertFormFieldExists('password_hash');
+    }
+
+    public function test_user_edit_reset_action_sets_the_default_password(): void
+    {
+        $target = $this->createUser('active');
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($target);
+
+        $editPage = Livewire::test(EditUser::class, ['record' => $target->getKey()]);
+        $passwordComponent = $editPage->instance()->form->getComponent('password_reset');
+        $resetPasswordAction = $passwordComponent?->getAction('resetPassword');
+
+        $this->assertNotNull($resetPasswordAction);
+
+        $editPage
+            ->call('mountFormComponentAction', $resetPasswordAction->getComponent()->getKey(), 'resetPassword')
+            ->call('callMountedFormComponentAction');
+
+        $this->assertTrue(Hash::check('12345678', $target->fresh()->password_hash));
+    }
+
+    public function test_profile_can_update_username_and_password_only_with_current_password(): void
+    {
+        $user = $this->createUser('active');
+
+        $this->postJson(route('admin.profile.update'))
+            ->assertUnauthorized();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($user)
+            ->get('/admin')
+            ->assertOk()
+            ->assertSee('Pengaturan profil')
+            ->assertSee('x-ref="profileModal"', false)
+            ->assertSee('x-on:click="$refs.profileModal.showModal()"', false)
+            ->assertSee('name="current_password"', false)
+            ->assertSee('name="password"', false);
+
+        $this->from('/admin')
+            ->post(route('admin.profile.update'), [
+                'full_name' => 'Rizqi Admin',
+            ])
+            ->assertRedirect('/admin');
+
+        $this->assertDatabaseHas('users', [
+            'user_id' => $user->user_id,
+            'full_name' => 'Rizqi Admin',
+        ]);
+        $this->assertTrue(Hash::check('test-password', $user->fresh()->password_hash));
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertSee('profileModalShouldOpen: false', false)
+            ->assertSee('class="admin-sidebar-profile-avatar" aria-hidden="true">RA</div>', false);
+
+        $this->from('/admin')
+            ->post(route('admin.profile.update'), [
+                'full_name' => 'Should Not Be Saved',
+                'current_password' => 'wrong-password',
+                'password' => 'replacement-password-123',
+            ])
+            ->assertRedirect('/admin')
+            ->assertSessionHasErrors(['current_password']);
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertSee('Password lama tidak sesuai.')
+            ->assertSee('profileModalShouldOpen: true', false)
+            ->assertDontSee('wrong-password', false)
+            ->assertDontSee('replacement-password-123', false);
+
+        $this->assertDatabaseHas('users', [
+            'user_id' => $user->user_id,
+            'full_name' => 'Rizqi Admin',
+        ]);
+        $this->assertTrue(Hash::check('test-password', $user->fresh()->password_hash));
+
+        $this->from('/admin')
+            ->post(route('admin.profile.update'), [
+                'full_name' => 'Rizqi Admin',
+                'password' => 'replacement-password-123',
+            ])
+            ->assertSessionHasErrors(['current_password']);
+
+        $this->from('/admin')
+            ->post(route('admin.profile.update'), [
+                'full_name' => 'Rizqi Admin',
+                'current_password' => 'test-password',
+            ])
+            ->assertSessionHasErrors(['password']);
+
+        $this->from('/admin')
+            ->post(route('admin.profile.update'), [
+                'full_name' => 'Updated Profile Name',
+                'current_password' => 'test-password',
+                'password' => 'replacement-password-123',
+            ])
+            ->assertRedirect('/admin');
+
+        $this->assertTrue(Hash::check('replacement-password-123', $user->fresh()->password_hash));
     }
 
     public function test_default_user_avatar_uses_hartadinata_brand_colors(): void

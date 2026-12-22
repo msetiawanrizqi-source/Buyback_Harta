@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\PrinterController;
 use App\Http\Controllers\QremVerifyController;
+use App\Http\Controllers\UpdateProfileController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/admin');
@@ -11,6 +12,9 @@ Route::post('/buyback/qr/verify', [QremVerifyController::class, 'verify'])
     ->middleware(['auth', 'can:buyback.scan']);
 
 Route::middleware('auth')->group(function (): void {
+    Route::post('/admin/profile', UpdateProfileController::class)
+        ->name('admin.profile.update');
+
     Route::get('/admin/buyback-transactions/{transaction}/receipt', [PrinterController::class, 'deviceReceipt'])
         ->name('buyback.transactions.receipt.device');
     Route::get('/admin/buyback-transactions/{transaction}/receipt/{printer}', [PrinterController::class, 'receipt'])

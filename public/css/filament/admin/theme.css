@@ -55,6 +55,7 @@ html::-webkit-scrollbar {
 
     .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-copy,
     .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-account,
+    .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-edit-icon,
     .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-action span,
     .fi-sidebar:not(.fi-sidebar-open) .admin-sidebar-profile-logout span {
         display: none;
@@ -203,16 +204,40 @@ html::-webkit-scrollbar {
 .admin-sidebar-profile-identity {
     display: flex;
     min-width: 0;
+    width: 100%;
     align-items: center;
     gap: 0.5rem;
+    border: 0;
+    background: transparent;
     padding: 0.05rem 0 0.45rem;
+    text-align: left;
+    cursor: pointer;
 }
 
-.admin-sidebar-profile-identity .fi-user-avatar {
+.admin-sidebar-profile-identity:hover .admin-sidebar-profile-edit-icon,
+.admin-sidebar-profile-identity:focus-visible .admin-sidebar-profile-edit-icon {
+    color: #9a7628;
+}
+
+.admin-sidebar-profile-edit-icon {
+    flex: none;
+    color: #8d8779;
+    transition: color 150ms ease;
+}
+
+.admin-sidebar-profile-avatar {
+    display: flex;
     width: 2.75rem;
     height: 2.75rem;
     flex: none;
+    align-items: center;
+    justify-content: center;
     border: 1px solid rgb(255 216 77 / 36%);
+    border-radius: 9999px;
+    background: #d4af37;
+    color: #211f1a;
+    font-size: 0.9rem;
+    font-weight: 700;
 }
 
 .admin-sidebar-profile-copy {
@@ -299,6 +324,36 @@ html::-webkit-scrollbar {
     color: #e87568;
 }
 
+.admin-profile-dialog {
+    width: min(calc(100% - 2rem), 32rem);
+    max-height: calc(100% - 2rem);
+    overflow-y: auto;
+    margin: auto;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.75rem;
+    background: #fff;
+    padding: 1.25rem;
+    color: #29261f;
+    box-shadow: 0 20px 50px rgb(0 0 0 / 25%);
+}
+
+.admin-profile-dialog::backdrop {
+    background: rgb(0 0 0 / 55%);
+}
+
+.admin-profile-dialog-close {
+    display: flex;
+    flex: none;
+    border-radius: 0.4rem;
+    padding: 0.4rem;
+    color: #746d5f;
+}
+
+.admin-profile-dialog-close:hover,
+.admin-profile-dialog-close:focus-visible {
+    background: #f3f4f6;
+}
+
 .dark .admin-sidebar-profile {
     border-color: rgb(255 216 77 / 48%);
     background: #211f1a;
@@ -322,6 +377,26 @@ html::-webkit-scrollbar {
 .dark .admin-sidebar-profile-account:focus-visible {
     background: rgb(201 151 0 / 24%);
     color: #ffdc62;
+}
+
+.dark .admin-sidebar-profile-identity:hover .admin-sidebar-profile-edit-icon,
+.dark .admin-sidebar-profile-identity:focus-visible .admin-sidebar-profile-edit-icon {
+    color: #ffdc62;
+}
+
+.dark .admin-profile-dialog {
+    border-color: rgb(255 216 77 / 20%);
+    background: #211f1a;
+    color: #f4efe2;
+}
+
+.dark .admin-profile-dialog-close {
+    color: #c3b99f;
+}
+
+.dark .admin-profile-dialog-close:hover,
+.dark .admin-profile-dialog-close:focus-visible {
+    background: rgb(255 255 255 / 8%);
 }
 
 .dark .admin-sidebar-profile-action,
