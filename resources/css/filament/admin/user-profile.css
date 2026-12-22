@@ -12,6 +12,23 @@
     flex: none;
 }
 
+.admin-sidebar-profile-avatar {
+    display: flex;
+    width: 2.75rem;
+    height: 2.75rem;
+    flex: none;
+    overflow: hidden;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+}
+
+.admin-sidebar-profile-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
 .admin-profile-avatar-camera svg,
 .admin-profile-password-button svg,
 .admin-profile-actions svg,
