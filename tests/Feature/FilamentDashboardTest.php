@@ -1873,6 +1873,22 @@ class FilamentDashboardTest extends TestCase
             ->assertOk()
             ->assertSee('Lanjut ke penyelesaian')
             ->assertSee(CompleteBuyback::getUrl(['transaction' => $transactionId]));
+
+        $this->get(CompleteBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertOk();
+
+        $this->assertDatabaseHas('buyback_transactions', [
+            'transaction_id' => $transactionId,
+            'transaction_status' => 'in_inspection',
+        ]);
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->assertSee('Lanjutkan')
+            ->assertSee(CompleteBuyback::getUrl(['transaction' => $transactionId]))
+            ->assertDontSee(InspectBuyback::getUrl([
+                'transaction' => $transactionId,
+                'item' => $itemId,
+            ]));
     }
 
     public function test_transaction_list_resumes_verification_after_receipt_information_is_saved(): void
@@ -6299,7 +6315,7 @@ class FilamentDashboardTest extends TestCase
         $this->assertDatabaseCount('buyback_items', 1);
     }
 
-    public function test_goldbar_only_completion_moves_received_transaction_to_in_progress(): void
+    public function test_goldbar_only_completion_marks_transaction_as_ready_for_completion(): void
     {
         $user = $this->signIn();
         [$transactionId] = $this->createScannerTransaction();
@@ -6338,7 +6354,7 @@ class FilamentDashboardTest extends TestCase
 
         $this->assertDatabaseHas('buyback_transactions', [
             'transaction_id' => $transactionId,
-            'transaction_status' => 'in_progress',
+            'transaction_status' => 'in_inspection',
         ]);
 
         Livewire::withQueryParams(['transaction' => $transactionId])
@@ -6502,8 +6518,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('is-scrollable', false)
             ->assertSee('buyback-completion-items-card', false)
             ->assertSee('buyback-completion-totals', false)
-            ->assertSee('Menunggu Verifikasi')
-            ->assertSee('buyback-completion-badge is-warning', false)
+            ->assertSee('Sedang Diproses')
+            ->assertSee('buyback-completion-badge is-primary', false)
             ->assertDontSee('KILOBAR-INTERNAL-ITEM')
             ->assertSee('Kembali ke transaksi buyback')
             ->assertSee('href="'.url('/admin/buyback-transactions').'"', false)

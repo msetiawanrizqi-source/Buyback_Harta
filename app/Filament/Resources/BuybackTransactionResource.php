@@ -461,6 +461,16 @@ class BuybackTransactionResource extends Resource
 
         if (
             $canProceedToCompletion
+            && $record->transaction_status === 'in_inspection'
+            && $user?->can('buyback.complete')
+        ) {
+            return CompleteBuyback::getUrl([
+                'transaction' => $record->getKey(),
+            ]);
+        }
+
+        if (
+            $canProceedToCompletion
             && in_array($record->transaction_status, ['in_progress', 'in_inspection'], true)
             && $user?->can('buyback.inspect')
         ) {
