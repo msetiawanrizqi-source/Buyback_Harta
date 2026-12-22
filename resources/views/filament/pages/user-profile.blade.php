@@ -47,12 +47,24 @@
                     >
                 </label>
                 <div class="admin-profile-banner-copy">
-                    <h2>{{ filament()->getUserName($user) }}</h2>
-                    <p>{{ $user->role?->role_name ?? 'Pengguna' }}</p>
-                    @if (! empty($profileErrors['avatar']))
-                        <p class="admin-profile-error">{{ $profileErrors['avatar'][0] }}</p>
-                    @endif
+                    <div class="admin-profile-banner-identity">
+                        <h2>{{ filament()->getUserName($user) }}</h2>
+                        <p>{{ $user->role?->role_name ?? 'Pengguna' }}</p>
+                        @if (! empty($profileErrors['avatar']))
+                            <p class="admin-profile-error">{{ $profileErrors['avatar'][0] }}</p>
+                        @endif
+                    </div>
                 </div>
+                @if ($avatarUrl)
+                    <button
+                        class="admin-profile-remove-avatar"
+                        type="submit"
+                        name="remove_avatar"
+                        value="1"
+                    >
+                        Hapus Foto
+                    </button>
+                @endif
             </section>
 
             <div class="admin-profile-cards">

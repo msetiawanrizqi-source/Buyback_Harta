@@ -30,7 +30,7 @@ class User extends Authenticatable implements FilamentUser, HasName
 
     protected $primaryKey = 'user_id';
 
-    public function profileAvatarUrl(): ?string
+    public function profileAvatarPath(): ?string
     {
         $disk = Storage::disk('public');
 
@@ -38,11 +38,18 @@ class User extends Authenticatable implements FilamentUser, HasName
             $path = "avatars/{$this->getKey()}.{$extension}";
 
             if ($disk->exists($path)) {
-                return $disk->url($path);
+                return $path;
             }
         }
 
         return null;
+    }
+
+    public function profileAvatarUrl(): ?string
+    {
+        $path = $this->profileAvatarPath();
+
+        return $path === null ? null : Storage::disk('public')->url($path);
     }
 
     public function department(): BelongsTo

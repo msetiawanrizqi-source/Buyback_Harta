@@ -140,6 +140,11 @@
 }
 
 .admin-profile-banner-copy {
+    min-width: 0;
+    flex: 1;
+}
+
+.admin-profile-banner-identity {
     display: grid;
     justify-items: start;
     gap: 0.3rem;
@@ -183,6 +188,24 @@
     background: #fff;
     color: #765900;
     box-shadow: 0 1px 5px rgb(24 24 27 / 20%);
+}
+
+.admin-profile-remove-avatar {
+    flex: none;
+    border: 0;
+    border-radius: 0.4rem;
+    background: transparent;
+    padding: 0.45rem 0.65rem;
+    color: #746d5f;
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.admin-profile-remove-avatar:hover,
+.admin-profile-remove-avatar:focus-visible {
+    background: rgb(64 54 29 / 7%);
+    color: #765900;
 }
 
 .admin-profile-error {
@@ -423,6 +446,16 @@
     color: #f4efe2;
 }
 
+.dark .admin-profile-remove-avatar {
+    color: #c3b99f;
+}
+
+.dark .admin-profile-remove-avatar:hover,
+.dark .admin-profile-remove-avatar:focus-visible {
+    background: rgb(255 255 255 / 8%);
+    color: #ffdc62;
+}
+
 .dark .admin-profile-password-button,
 .dark .admin-profile-cancel-button {
     border-color: rgb(255 216 77 / 45%);
@@ -505,8 +538,13 @@
     }
 
     .admin-profile-banner {
-        align-items: flex-start;
+        flex-wrap: wrap;
+        align-items: center;
         padding: 1rem;
+    }
+
+    .admin-profile-remove-avatar {
+        margin-left: auto;
     }
 
     .admin-profile-avatar {

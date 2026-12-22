@@ -36,7 +36,18 @@ class UpdateProfileController extends Controller
 
         $user->full_name = trim($validated['full_name']);
 
-        if ($request->hasFile('avatar')) {
+        if ($request->boolean('remove_avatar')) {
+            $disk = Storage::disk('public');
+            $avatarPaths = collect(User::PROFILE_AVATAR_EXTENSIONS)
+                ->map(fn (string $extension): string => "avatars/{$user->getKey()}.{$extension}")
+                ->filter(fn (string $path): bool => $disk->exists($path))
+                ->values()
+                ->all();
+
+            if ($avatarPaths !== [] && ! $disk->delete($avatarPaths)) {
+                throw new RuntimeException('Foto profil gagal dihapus.');
+            }
+        } elseif ($request->hasFile('avatar')) {
             $avatar = $request->file('avatar');
             $extension = $avatar->guessExtension();
 
@@ -66,6 +77,11 @@ class UpdateProfileController extends Controller
             );
         }
 
-        return back()->with('profile_status', 'Profil berhasil diperbarui.');
+        return back()->with(
+            'profile_status',
+            $request->boolean('remove_avatar')
+                ? 'Foto profil berhasil dihapus.'
+                : 'Profil berhasil diperbarui.',
+        );
     }
 }

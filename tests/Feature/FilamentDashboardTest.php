@@ -211,6 +211,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('name="email"', false)
             ->assertSee('readonly', false)
             ->assertSee('name="avatar"', false)
+            ->assertDontSee('Hapus Foto')
             ->assertDontSee('Kelola informasi profil dan keamanan akun Anda.')
             ->assertDontSee('JPG, PNG, atau WEBP. Maksimal 2 MB.')
             ->assertSee('class="admin-profile-dialog"', false)
@@ -283,8 +284,30 @@ class FilamentDashboardTest extends TestCase
         $this->assertStringContainsString($avatarPath, $user->fresh()->profileAvatarUrl());
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user)
+            ->get('/admin/profile')
+            ->assertOk()
+            ->assertSee('Hapus Foto')
+            ->assertSee($user->fresh()->profileAvatarUrl(), false);
+
+        $this->from('/admin/profile')
+            ->post(route('admin.profile.update'), [
+                'full_name' => $user->full_name,
+                'remove_avatar' => '1',
+            ])
+            ->assertRedirect('/admin/profile')
+            ->assertSessionHas('profile_status', 'Foto profil berhasil dihapus.');
+
+        Storage::disk('public')->assertMissing($avatarPath);
+        $this->assertNull($user->fresh()->profileAvatarUrl());
+
+        $this->get('/admin/profile')
+            ->assertOk()
+            ->assertDontSee('Hapus Foto')
+            ->assertSee('PT');
+
         $this->assertSame(
-            $user->fresh()->profileAvatarUrl(),
+            'https://ui-avatars.com/api/?name=P+T+U&color=211F1A&background=D4AF37&bold=true',
             Filament::getUserAvatarUrl($user->fresh()),
         );
     }
