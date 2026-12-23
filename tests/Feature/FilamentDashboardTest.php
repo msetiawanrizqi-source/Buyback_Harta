@@ -2115,6 +2115,8 @@ class FilamentDashboardTest extends TestCase
         $widget = Livewire::test(RecentBuybackTransactions::class)
             ->assertCanSeeTableRecords(array_slice($transactions, 3, 5, true))
             ->assertCanNotSeeTableRecords(array_slice($transactions, 0, 3, true))
+            ->assertTableColumnVisible('department_name_snapshot')
+            ->assertTableColumnStateSet('department_name_snapshot', 'Operations', record: $transactions[8])
             ->assertSeeInOrder([
                 'BB-RECENT-08',
                 'BB-RECENT-07',
@@ -2137,7 +2139,7 @@ class FilamentDashboardTest extends TestCase
         ]))
             ->assertOk()
             ->assertSee('href="'.Dashboard::getUrl().'"', false)
-            ->assertSee('Kembali ke dashboard');
+            ->assertSee('Kembali ke Dashboard');
 
         $this->assertCount(5, $widget->instance()->getTableRecords());
         $columnLabels = array_values(array_map(
@@ -2147,6 +2149,7 @@ class FilamentDashboardTest extends TestCase
         $this->assertSame([
             'Nomor Transaksi',
             'Channel',
+            'Departemen',
             'Pelaksana',
             'Tanggal Penerimaan',
             'Nomor Surat',
@@ -2495,6 +2498,7 @@ class FilamentDashboardTest extends TestCase
 
         $table = Livewire::test(RecentBuybackTransactions::class)
             ->assertTableFilterHidden('department_id')
+            ->assertTableColumnHidden('department_name_snapshot')
             ->assertTableFilterVisible('channel_id')
             ->assertTableFilterVisible('created_by')
             ->assertCanSeeTableRecords([$misTransaction])
