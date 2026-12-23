@@ -96,11 +96,11 @@ class VerifyBuyback extends Page
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('verifyQres')
-                ->label('Verifikasi QR Code')
-                ->icon('heroicon-o-qr-code')
-                ->color('primary')
-                ->action('openQresModal'),
+            Action::make('backToDashboard')
+                ->label('Kembali ke dashboard')
+                ->icon('heroicon-o-arrow-left')
+                ->color('gray')
+                ->url(Dashboard::getUrl()),
         ];
     }
 
