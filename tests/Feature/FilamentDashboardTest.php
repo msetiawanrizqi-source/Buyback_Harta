@@ -6244,7 +6244,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('verifikasi QR code')
             ->assertSee('Pemeriksaan Emas')
             ->assertSee('Penyelesaian')
-            ->assertSee('BSI/BB/SCAN-001');
+            ->assertSee('BSI/BB/SCAN-001')
+            ->assertDontSee('Kembali ke dashboard');
     }
 
     public function test_scan_result_is_rendered_only_once_when_statuses_match(): void

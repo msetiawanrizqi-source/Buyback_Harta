@@ -101,11 +101,6 @@ class VerifyBuyback extends Page
                 ->icon('heroicon-o-qr-code')
                 ->color('primary')
                 ->action('openQresModal'),
-            Action::make('backToDashboard')
-                ->label('Kembali ke dashboard')
-                ->icon('heroicon-o-arrow-left')
-                ->color('gray')
-                ->url(Dashboard::getUrl()),
         ];
     }
 
