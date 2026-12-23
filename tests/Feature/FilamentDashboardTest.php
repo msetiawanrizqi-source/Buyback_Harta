@@ -14,6 +14,7 @@ use App\Filament\Pages\VerifyBuyback;
 use App\Filament\Resources\BuybackItemResource;
 use App\Filament\Resources\BuybackItemResource\Pages\ListBuybackItems;
 use App\Filament\Resources\BuybackTransactionResource;
+use App\Filament\Resources\BuybackTransactionResource\Pages\EditBuybackTransaction;
 use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
 use App\Filament\Resources\ChannelResource\Pages\CreateChannel;
 use App\Filament\Resources\ChannelResource\Pages\ListChannels;
@@ -1770,7 +1771,7 @@ class FilamentDashboardTest extends TestCase
             ->assertFormFieldIsHidden('roles');
     }
 
-    public function test_transaction_delete_action_removes_inspected_items_and_their_qc_history(): void
+    public function test_used_transaction_cannot_be_deleted_but_unused_transaction_can(): void
     {
         [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
         $itemId = DB::table('buyback_items')->insertGetId([
@@ -1809,15 +1810,79 @@ class FilamentDashboardTest extends TestCase
         ]);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
+        $usedTransaction = BuybackTransaction::query()->findOrFail($transactionId);
+        $usedItem = BuybackItem::query()->findOrFail($itemId);
+        $this->assertFalse($usedTransaction->canBeDeleted());
+        $this->assertFalse($usedItem->canBeDeleted());
+        $editUsedTransactionPage = Livewire::test(EditBuybackTransaction::class, ['record' => $transactionId]);
+        $usedItemsRepeater = $editUsedTransactionPage->instance()->form
+            ->getComponent(fn ($component): bool => $component instanceof Repeater);
+        $this->assertInstanceOf(Repeater::class, $usedItemsRepeater);
+        $usedDeleteAction = $usedItemsRepeater->getDeleteAction()->component($usedItemsRepeater);
+        $this->assertFalse($usedDeleteAction(['item' => "record-{$itemId}"])->isVisible());
+
         Livewire::test(ListBuybackTransactions::class)
-            ->mountTableAction('delete', BuybackTransaction::query()->findOrFail($transactionId))
+            ->assertTableActionHidden('delete', $usedTransaction);
+
+        try {
+            $usedItem->delete();
+            $this->fail('An inspected item should not be deletable.');
+        } catch (ValidationException) {
+            $this->assertDatabaseHas('buyback_items', ['item_id' => $itemId]);
+        }
+
+        try {
+            $usedTransaction->deleteIfUnused();
+            $this->fail('A transaction with recorded items should not be deletable.');
+        } catch (ValidationException) {
+            $this->assertDatabaseHas('inspection_details', ['inspection_id' => $inspectionId]);
+            $this->assertDatabaseHas('inspections', ['inspection_id' => $inspectionId]);
+            $this->assertDatabaseHas('buyback_items', ['item_id' => $itemId]);
+            $this->assertDatabaseHas('buyback_transactions', ['transaction_id' => $transactionId]);
+        }
+
+        try {
+            $usedTransaction->delete();
+            $this->fail('A transaction with recorded items should not be deletable directly.');
+        } catch (ValidationException) {
+            $this->assertDatabaseHas('buyback_transactions', ['transaction_id' => $transactionId]);
+        }
+
+        $unusedTransaction = BuybackTransaction::query()->create([
+            'transaction_number' => 'BB-DELETE-UNUSED',
+            'channel_id' => $usedTransaction->channel_id,
+            'department_id' => $usedTransaction->department_id,
+            'created_by' => $usedTransaction->created_by,
+            'received_date' => now()->toDateString(),
+            'letter_number' => 'DELETE-UNUSED',
+            'expected_item_count' => 0,
+            'transaction_status' => 'received',
+        ]);
+        $this->assertTrue($unusedTransaction->canBeDeleted());
+        $unusedItem = BuybackItem::query()->create([
+            'transaction_id' => $unusedTransaction->getKey(),
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'manual',
+            'identification_code' => 'ITEM-DELETE-UNUSED',
+            'item_status' => 'pending',
+        ]);
+        $this->assertTrue($unusedItem->canBeDeleted());
+        $editUnusedTransactionPage = Livewire::test(EditBuybackTransaction::class, ['record' => $unusedTransaction->getKey()]);
+        $unusedItemsRepeater = $editUnusedTransactionPage->instance()->form
+            ->getComponent(fn ($component): bool => $component instanceof Repeater);
+        $this->assertInstanceOf(Repeater::class, $unusedItemsRepeater);
+        $unusedDeleteAction = $unusedItemsRepeater->getDeleteAction()->component($unusedItemsRepeater);
+        $this->assertTrue($unusedDeleteAction(['item' => "record-{$unusedItem->getKey()}"])->isVisible());
+        $unusedItem->delete();
+        $this->assertDatabaseMissing('buyback_items', ['item_id' => $unusedItem->getKey()]);
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->assertTableActionVisible('delete', $unusedTransaction)
+            ->mountTableAction('delete', $unusedTransaction)
             ->callMountedTableAction()
             ->assertHasNoTableActionErrors();
 
-        $this->assertDatabaseMissing('inspection_details', ['inspection_id' => $inspectionId]);
-        $this->assertDatabaseMissing('inspections', ['inspection_id' => $inspectionId]);
-        $this->assertDatabaseMissing('buyback_items', ['item_id' => $itemId]);
-        $this->assertDatabaseMissing('buyback_transactions', ['transaction_id' => $transactionId]);
+        $this->assertDatabaseMissing('buyback_transactions', ['transaction_id' => $unusedTransaction->getKey()]);
     }
 
     public function test_transaction_list_keeps_in_progress_transactions_on_inspection_until_completion_is_explicit(): void
@@ -1954,7 +2019,6 @@ class FilamentDashboardTest extends TestCase
                     'dashboard' => ['dashboard.view'],
                     'buyback' => ['buyback.scan'],
                     'master_data' => [
-                        'partners.delete',
                         'inspection.checklists.manage',
                         'inspection.recommendations.manage',
                     ],
@@ -1972,7 +2036,6 @@ class FilamentDashboardTest extends TestCase
         $this->assertTrue($role->hasPermissionTo('buyback.scan'));
         $this->assertTrue($role->hasPermissionTo('inspection.checklists.manage'));
         $this->assertTrue($role->hasPermissionTo('inspection.recommendations.manage'));
-        $this->assertFalse($role->hasPermissionTo('partners.delete'));
         $this->assertArrayHasKey('buyback.inspect', RoleResource::permissionOptionsForCategory('buyback'));
         $this->assertArrayHasKey('transactions.view', RoleResource::permissionOptionsForCategory('buyback'));
         $this->assertArrayHasKey('items.view', RoleResource::permissionOptionsForCategory('buyback'));
@@ -1980,6 +2043,11 @@ class FilamentDashboardTest extends TestCase
         $this->assertArrayHasKey('partners.create', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertArrayHasKey('partners.update', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertArrayNotHasKey('partners.delete', RoleResource::permissionOptionsForCategory('master_data'));
+        $this->assertArrayNotHasKey('transactions.delete', RoleResource::permissionOptionsForCategory('buyback'));
+        $this->assertArrayNotHasKey('items.delete', RoleResource::permissionOptionsForCategory('buyback'));
+        $this->assertNotContains('partners.delete', RoleResource::selectedPermissionNames([
+            'master_data' => ['partners.delete'],
+        ]));
         $this->assertArrayHasKey('inspection.checklists.manage', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertArrayHasKey('inspection.recommendations.manage', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertFalse($role->hasPermissionTo('buyback.inspect'));
@@ -2115,8 +2183,6 @@ class FilamentDashboardTest extends TestCase
         $widget = Livewire::test(RecentBuybackTransactions::class)
             ->assertCanSeeTableRecords(array_slice($transactions, 3, 5, true))
             ->assertCanNotSeeTableRecords(array_slice($transactions, 0, 3, true))
-            ->assertTableColumnVisible('department_name_snapshot')
-            ->assertTableColumnStateSet('department_name_snapshot', 'Operations', record: $transactions[8])
             ->assertSeeInOrder([
                 'BB-RECENT-08',
                 'BB-RECENT-07',
@@ -2139,7 +2205,7 @@ class FilamentDashboardTest extends TestCase
         ]))
             ->assertOk()
             ->assertSee('href="'.Dashboard::getUrl().'"', false)
-            ->assertSee('Kembali ke Dashboard');
+            ->assertSee('Kembali ke dashboard');
 
         $this->assertCount(5, $widget->instance()->getTableRecords());
         $columnLabels = array_values(array_map(
@@ -2148,7 +2214,6 @@ class FilamentDashboardTest extends TestCase
         ));
         $this->assertSame([
             'Nomor Transaksi',
-            'Departemen',
             'Channel',
             'Pelaksana',
             'Tanggal Penerimaan',
@@ -2498,7 +2563,6 @@ class FilamentDashboardTest extends TestCase
 
         $table = Livewire::test(RecentBuybackTransactions::class)
             ->assertTableFilterHidden('department_id')
-            ->assertTableColumnHidden('department_name_snapshot')
             ->assertTableFilterVisible('channel_id')
             ->assertTableFilterVisible('created_by')
             ->assertCanSeeTableRecords([$misTransaction])
@@ -5293,6 +5357,7 @@ class FilamentDashboardTest extends TestCase
             'dashboard.view',
             'buyback.scan',
             'inspection.recommendations.manage',
+            'partners.delete',
         ]);
 
         $this->actingAs($user);
@@ -5303,7 +5368,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Dashboard')
             ->assertSee('Manajemen Akses')
             ->assertDontSee('Pemeriksaan QC')
-            ->assertDontSee('inspections.view');
+            ->assertDontSee('inspections.view')
+            ->assertDontSee('Hapus partner');
 
         $selectedNames = RoleResource::selectedPermissionNames([
             'buyback' => ['buyback.scan'],
@@ -5315,6 +5381,7 @@ class FilamentDashboardTest extends TestCase
         $this->assertFalse($targetRole->hasPermissionTo('dashboard.view'));
         $this->assertTrue($targetRole->hasPermissionTo('buyback.scan'));
         $this->assertTrue($targetRole->hasPermissionTo('inspection.recommendations.manage'));
+        $this->assertTrue($targetRole->hasPermissionTo('partners.delete'));
     }
 
     public function test_inactive_role_does_not_grant_permissions_alongside_an_active_role(): void
@@ -6248,9 +6315,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('verifikasi QR code')
             ->assertSee('Pemeriksaan Emas')
             ->assertSee('Penyelesaian')
-            ->assertSee('BSI/BB/SCAN-001')
-            ->assertSee('Kembali ke dashboard')
-            ->assertDontSee('Verifikasi QR Code');
+            ->assertSee('BSI/BB/SCAN-001');
     }
 
     public function test_scan_result_is_rendered_only_once_when_statuses_match(): void

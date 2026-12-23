@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class BuybackTransaction extends Model
 {
@@ -62,6 +63,14 @@ class BuybackTransaction extends Model
 
     protected static function booted(): void
     {
+        static::deleting(function (self $transaction): void {
+            if (! $transaction->canBeDeleted()) {
+                throw ValidationException::withMessages([
+                    'record' => 'Transaksi yang sudah memiliki barang tidak dapat dihapus.',
+                ]);
+            }
+        });
+
         static::creating(function (self $transaction): void {
             $transaction->status_updated_at = now();
             $transaction->channel_name_snapshot ??= Channel::query()
@@ -145,6 +154,11 @@ class BuybackTransaction extends Model
     public function items(): HasMany
     {
         return $this->hasMany(BuybackItem::class, 'transaction_id', 'transaction_id');
+    }
+
+    public function canBeDeleted(): bool
+    {
+        return ! $this->items()->exists();
     }
 
     public function itemCountForDisplay(): int
@@ -412,7 +426,7 @@ class BuybackTransaction extends Model
                 && $item->inspection?->result_status === $item->item_status);
     }
 
-    public function deleteWithItems(): bool
+    public function deleteIfUnused(): bool
     {
         return DB::transaction(function (): bool {
             $transaction = static::query()
@@ -425,23 +439,10 @@ class BuybackTransaction extends Model
                 ->pluck('item_id');
 
             if ($itemIds->isNotEmpty()) {
-                $inspectionIds = Inspection::query()
-                    ->whereIn('item_id', $itemIds)
-                    ->lockForUpdate()
-                    ->pluck('inspection_id');
-
-                if ($inspectionIds->isNotEmpty()) {
-                    InspectionDetail::query()
-                        ->whereIn('inspection_id', $inspectionIds)
-                        ->delete();
-
-                    Inspection::query()
-                        ->whereIn('inspection_id', $inspectionIds)
-                        ->delete();
-                }
+                throw ValidationException::withMessages([
+                    'record' => 'Transaksi yang sudah memiliki barang tidak dapat dihapus.',
+                ]);
             }
-
-            $transaction->items()->delete();
 
             return (bool) $transaction->delete();
         });

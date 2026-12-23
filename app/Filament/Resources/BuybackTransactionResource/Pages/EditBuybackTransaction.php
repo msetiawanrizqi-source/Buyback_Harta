@@ -15,7 +15,8 @@ class EditBuybackTransaction extends EditRecord
     {
         return [
             Actions\DeleteAction::make()
-                ->using(fn (BuybackTransaction $record): bool => $record->deleteWithItems()),
+                ->visible(fn (BuybackTransaction $record): bool => $record->canBeDeleted())
+                ->using(fn (BuybackTransaction $record): bool => $record->deleteIfUnused()),
         ];
     }
 }

@@ -6,6 +6,7 @@ use App\Models\BuybackItem;
 use App\Models\BuybackTransaction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -101,7 +102,7 @@ class BuybackTransactionControllerTest extends TestCase
         $this->assertDatabaseCount('buyback_items', 0);
     }
 
-    public function test_delete_with_items_removes_the_transaction_and_inspection_history(): void
+    public function test_delete_with_items_rejects_a_transaction_that_has_been_used(): void
     {
         $references = $this->createReferences();
         $transaction = BuybackTransaction::query()->create([
@@ -145,18 +146,17 @@ class BuybackTransactionControllerTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        $this->assertTrue($transaction->deleteWithItems());
-
-        $this->assertDatabaseMissing('inspection_details', [
-            'inspection_id' => $inspectionId,
-        ]);
-        $this->assertDatabaseMissing('inspections', [
-            'inspection_id' => $inspectionId,
-        ]);
-        $this->assertDatabaseMissing('buyback_items', ['item_id' => $item->item_id]);
-        $this->assertDatabaseMissing('buyback_transactions', [
-            'transaction_id' => $transaction->transaction_id,
-        ]);
+        try {
+            $transaction->deleteIfUnused();
+            $this->fail('A transaction with recorded items should not be deletable.');
+        } catch (ValidationException) {
+            $this->assertDatabaseHas('inspection_details', ['inspection_id' => $inspectionId]);
+            $this->assertDatabaseHas('inspections', ['inspection_id' => $inspectionId]);
+            $this->assertDatabaseHas('buyback_items', ['item_id' => $item->item_id]);
+            $this->assertDatabaseHas('buyback_transactions', [
+                'transaction_id' => $transaction->transaction_id,
+            ]);
+        }
     }
 
     public function test_item_persistence_failure_rolls_back_the_transaction(): void

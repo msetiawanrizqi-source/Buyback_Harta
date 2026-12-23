@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class BuybackItem extends Model
 {
@@ -53,6 +54,11 @@ class BuybackItem extends Model
         return $this->hasOne(Inspection::class, 'item_id', 'item_id');
     }
 
+    public function canBeDeleted(): bool
+    {
+        return ! $this->inspection()->exists();
+    }
+
     public function goldTypeNameForHistory(): ?string
     {
         return $this->gold_type_name_snapshot ?? $this->goldType?->type_name;
@@ -77,6 +83,14 @@ class BuybackItem extends Model
 
     protected static function booted(): void
     {
+        static::deleting(function (self $item): void {
+            if (! $item->canBeDeleted()) {
+                throw ValidationException::withMessages([
+                    'record' => 'Barang yang sudah diperiksa tidak dapat dihapus.',
+                ]);
+            }
+        });
+
         static::creating(function (self $item): void {
             if ($item->gold_product_id !== null) {
                 $product = GoldProduct::query()->find($item->gold_product_id);

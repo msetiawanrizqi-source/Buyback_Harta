@@ -14,6 +14,7 @@ use App\Models\BuybackTransactionTypeTarget;
 use App\Models\Channel;
 use App\Models\Department;
 use App\Models\User;
+use Filament\Forms\Components\Actions\Action as FormAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -96,6 +97,10 @@ class BuybackTransactionResource extends Resource
                         Repeater::make('items')
                             ->label('Daftar barang')
                             ->relationship()
+                            ->deleteAction(fn (FormAction $action): FormAction => $action
+                                ->visible(fn (array $arguments, Repeater $component): bool => $component
+                                    ->getCachedExistingRecords()
+                                    ->get($arguments['item'] ?? '')?->canBeDeleted() ?? true))
                             ->defaultItems(0)
                             ->minItems(1)
                             ->columns(2)
@@ -340,7 +345,8 @@ class BuybackTransactionResource extends Resource
                         'from' => 'transactions',
                     ])),
                 DeleteAction::make()
-                    ->using(fn (BuybackTransaction $record): bool => $record->deleteWithItems())
+                    ->visible(fn (BuybackTransaction $record): bool => $record->canBeDeleted())
+                    ->using(fn (BuybackTransaction $record): bool => $record->deleteIfUnused())
                     ->successNotificationTitle('Transaksi buyback berhasil dihapus'),
             ])
             ->defaultSort(

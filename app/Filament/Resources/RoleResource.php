@@ -195,8 +195,12 @@ class RoleResource extends Resource
     {
         $assignableNames = auth()->user()?->getAllPermissions()->pluck('name') ?? collect();
         $existingNames = $role->permissions()->pluck('name');
-        $preservedNames = $existingNames->diff($assignableNames);
-        $permittedSelections = collect($selectedNames)->intersect($assignableNames);
+        $preservedNames = $existingNames
+            ->diff($assignableNames)
+            ->merge($existingNames->filter(fn (string $name): bool => str_ends_with($name, '.delete')));
+        $permittedSelections = collect($selectedNames)
+            ->intersect($assignableNames)
+            ->reject(fn (string $name): bool => str_ends_with($name, '.delete'));
 
         $role->syncPermissions($preservedNames->merge($permittedSelections)->unique()->values()->all());
     }

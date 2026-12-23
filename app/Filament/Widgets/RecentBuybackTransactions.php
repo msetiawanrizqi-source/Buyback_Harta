@@ -68,11 +68,6 @@ class RecentBuybackTransactions extends BaseWidget
                     ->label('Nomor Transaksi')
                     ->placeholder('Belum dibuat')
                     ->searchable(),
-                TextColumn::make('department_name_snapshot')
-                    ->label('Departemen')
-                    ->state(fn (BuybackTransaction $record): ?string => $record->departmentNameForHistory())
-                    ->placeholder('-')
-                    ->visible(fn (): bool => $this->isDashboardAdministrator()),
                 TextColumn::make('channel_name_snapshot')
                     ->label('Channel')
                     ->state(fn (BuybackTransaction $record): ?string => $record->channelNameForHistory())

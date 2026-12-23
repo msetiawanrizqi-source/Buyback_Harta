@@ -99,7 +99,7 @@ class BuybackTransactionController extends Controller
 
     public function destroy(BuybackTransaction $buybackTransaction): JsonResponse
     {
-        $buybackTransaction->deleteWithItems();
+        $buybackTransaction->deleteIfUnused();
 
         return response()->json(null, 204);
     }
