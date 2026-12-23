@@ -2,10 +2,10 @@
 
 namespace App\Filament\Resources\UserResource\Pages;
 
+use App\Filament\Resources\Pages\CreateResourceRecord;
 use App\Filament\Resources\UserResource;
-use Filament\Resources\Pages\CreateRecord;
 
-class CreateUser extends CreateRecord
+class CreateUser extends CreateResourceRecord
 {
     protected static bool $canCreateAnother = false;
 

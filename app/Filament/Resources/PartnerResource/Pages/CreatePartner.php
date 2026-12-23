@@ -2,11 +2,11 @@
 
 namespace App\Filament\Resources\PartnerResource\Pages;
 
+use App\Filament\Resources\Pages\CreateResourceRecord;
 use App\Filament\Resources\PartnerResource;
-use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 
-class CreatePartner extends CreateRecord
+class CreatePartner extends CreateResourceRecord
 {
     protected static string $resource = PartnerResource::class;
 

@@ -3,9 +3,9 @@
 namespace App\Filament\Resources\DepartmentResource\Pages;
 
 use App\Filament\Resources\DepartmentResource;
-use Filament\Resources\Pages\CreateRecord;
+use App\Filament\Resources\Pages\CreateResourceRecord;
 
-class CreateDepartment extends CreateRecord
+class CreateDepartment extends CreateResourceRecord
 {
     protected static bool $canCreateAnother = false;
 

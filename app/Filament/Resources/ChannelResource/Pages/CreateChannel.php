@@ -3,9 +3,9 @@
 namespace App\Filament\Resources\ChannelResource\Pages;
 
 use App\Filament\Resources\ChannelResource;
-use Filament\Resources\Pages\CreateRecord;
+use App\Filament\Resources\Pages\CreateResourceRecord;
 
-class CreateChannel extends CreateRecord
+class CreateChannel extends CreateResourceRecord
 {
     protected static string $resource = ChannelResource::class;
 

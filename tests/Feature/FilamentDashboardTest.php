@@ -16,6 +16,7 @@ use App\Filament\Resources\BuybackItemResource\Pages\ListBuybackItems;
 use App\Filament\Resources\BuybackTransactionResource;
 use App\Filament\Resources\BuybackTransactionResource\Pages\EditBuybackTransaction;
 use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
+use App\Filament\Resources\ChannelResource;
 use App\Filament\Resources\ChannelResource\Pages\CreateChannel;
 use App\Filament\Resources\ChannelResource\Pages\ListChannels;
 use App\Filament\Resources\DepartmentResource;
@@ -5813,6 +5814,37 @@ class FilamentDashboardTest extends TestCase
             $this->assertFalse($page->instance()::canCreateAnother());
             $page->assertDontSee('Create &amp; create another', false);
         }
+    }
+
+    public function test_channel_creation_redirects_to_previous_page_or_resource_list(): void
+    {
+        $this->signIn();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $previousUrl = ChannelResource::getUrl('index').'?status=inactive';
+
+        Livewire::test(CreateChannel::class)
+            ->set('previousUrl', $previousUrl)
+            ->fillForm([
+                'channel_name' => 'Created Channel With Previous URL',
+                'status' => 'active',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors()
+            ->assertRedirect($previousUrl);
+
+        $this->assertDatabaseHas('channels', [
+            'channel_name' => 'Created Channel With Previous URL',
+        ]);
+
+        Livewire::test(CreateChannel::class)
+            ->set('previousUrl', null)
+            ->fillForm([
+                'channel_name' => 'Created Channel With List Fallback',
+                'status' => 'active',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors()
+            ->assertRedirect(ChannelResource::getUrl('index'));
     }
 
     public function test_gold_type_seeder_adds_the_three_supported_types_without_case_duplicates(): void

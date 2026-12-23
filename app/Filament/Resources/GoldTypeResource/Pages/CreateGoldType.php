@@ -3,9 +3,9 @@
 namespace App\Filament\Resources\GoldTypeResource\Pages;
 
 use App\Filament\Resources\GoldTypeResource;
-use Filament\Resources\Pages\CreateRecord;
+use App\Filament\Resources\Pages\CreateResourceRecord;
 
-class CreateGoldType extends CreateRecord
+class CreateGoldType extends CreateResourceRecord
 {
     protected static string $resource = GoldTypeResource::class;
 
