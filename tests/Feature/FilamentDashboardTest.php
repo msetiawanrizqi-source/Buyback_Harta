@@ -2148,8 +2148,8 @@ class FilamentDashboardTest extends TestCase
         ));
         $this->assertSame([
             'Nomor Transaksi',
-            'Channel',
             'Departemen',
+            'Channel',
             'Pelaksana',
             'Tanggal Penerimaan',
             'Nomor Surat',
