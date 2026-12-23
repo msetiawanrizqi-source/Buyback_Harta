@@ -1954,6 +1954,7 @@ class FilamentDashboardTest extends TestCase
                     'dashboard' => ['dashboard.view'],
                     'buyback' => ['buyback.scan'],
                     'master_data' => [
+                        'partners.delete',
                         'inspection.checklists.manage',
                         'inspection.recommendations.manage',
                     ],
@@ -1971,13 +1972,14 @@ class FilamentDashboardTest extends TestCase
         $this->assertTrue($role->hasPermissionTo('buyback.scan'));
         $this->assertTrue($role->hasPermissionTo('inspection.checklists.manage'));
         $this->assertTrue($role->hasPermissionTo('inspection.recommendations.manage'));
+        $this->assertFalse($role->hasPermissionTo('partners.delete'));
         $this->assertArrayHasKey('buyback.inspect', RoleResource::permissionOptionsForCategory('buyback'));
         $this->assertArrayHasKey('transactions.view', RoleResource::permissionOptionsForCategory('buyback'));
         $this->assertArrayHasKey('items.view', RoleResource::permissionOptionsForCategory('buyback'));
         $this->assertArrayHasKey('partners.view', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertArrayHasKey('partners.create', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertArrayHasKey('partners.update', RoleResource::permissionOptionsForCategory('master_data'));
-        $this->assertArrayHasKey('partners.delete', RoleResource::permissionOptionsForCategory('master_data'));
+        $this->assertArrayNotHasKey('partners.delete', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertArrayHasKey('inspection.checklists.manage', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertArrayHasKey('inspection.recommendations.manage', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertFalse($role->hasPermissionTo('buyback.inspect'));

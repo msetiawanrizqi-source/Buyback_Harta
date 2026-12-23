@@ -93,6 +93,7 @@ class RoleResource extends Resource
 
         return AccessPermission::query()
             ->where('guard_name', 'web')
+            ->where('name', 'not like', '%.delete')
             ->whereIn('name', $assignablePermissionNames)
             ->orderBy('display_name')
             ->get(['name', 'display_name'])
@@ -111,6 +112,7 @@ class RoleResource extends Resource
     {
         $permissions = AccessPermission::query()
             ->where('guard_name', 'web')
+            ->where('name', 'not like', '%.delete')
             ->orderBy('display_name')
             ->get(['name', 'display_name']);
 
@@ -157,7 +159,7 @@ class RoleResource extends Resource
     {
         $selectedNames = collect($selections)
             ->flatten()
-            ->filter(fn (mixed $name): bool => is_string($name))
+            ->filter(fn (mixed $name): bool => is_string($name) && ! str_ends_with($name, '.delete'))
             ->unique()
             ->values();
         $assignableNames = auth()->user()?->getAllPermissions()->pluck('name') ?? collect();
