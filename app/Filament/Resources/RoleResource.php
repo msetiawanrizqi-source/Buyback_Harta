@@ -13,12 +13,14 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
+use Filament\Tables\Actions\DeleteAction;
 use Filament\Tables\Actions\EditAction;
 use Filament\Tables\Actions\ViewAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class RoleResource extends Resource
 {
@@ -149,6 +151,18 @@ class RoleResource extends Resource
         return str_ends_with($prefix, '.')
             ? str_starts_with($permission->name, $prefix)
             : $permission->name === $prefix;
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        return auth()->user()?->isAdministrator() === true
+            && $record instanceof AccessRole
+            && $record->canBeDeleted();
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return auth()->user()?->isAdministrator() ?? false;
     }
 
     /**
@@ -346,6 +360,8 @@ class RoleResource extends Resource
                         return $data;
                     }),
                 EditAction::make(),
+                DeleteAction::make()
+                    ->visible(fn (AccessRole $record): bool => static::canDelete($record)),
             ]);
     }
 

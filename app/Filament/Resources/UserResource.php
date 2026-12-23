@@ -14,11 +14,13 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Tables\Actions\DeleteAction;
 use Filament\Tables\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class UserResource extends Resource
 {
@@ -115,6 +117,19 @@ class UserResource extends Resource
             ]);
     }
 
+    public static function canDelete(Model $record): bool
+    {
+        return auth()->user()?->isAdministrator() === true
+            && $record instanceof User
+            && $record->getKey() !== auth()->id()
+            && $record->canBeDeleted();
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return auth()->user()?->isAdministrator() ?? false;
+    }
+
     public static function table(Table $table): Table
     {
         return $table
@@ -150,6 +165,8 @@ class UserResource extends Resource
             ])
             ->actions([
                 EditAction::make(),
+                DeleteAction::make()
+                    ->visible(fn (User $record): bool => static::canDelete($record)),
             ]);
     }
 

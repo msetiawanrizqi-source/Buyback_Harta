@@ -10,11 +10,13 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
+use Filament\Tables\Actions\DeleteAction;
 use Filament\Tables\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class DepartmentResource extends Resource
 {
@@ -56,6 +58,18 @@ class DepartmentResource extends Resource
             ]);
     }
 
+    public static function canDelete(Model $record): bool
+    {
+        return auth()->user()?->isAdministrator() === true
+            && $record instanceof Department
+            && $record->canBeDeleted();
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return auth()->user()?->isAdministrator() ?? false;
+    }
+
     public static function table(Table $table): Table
     {
         return $table
@@ -81,6 +95,8 @@ class DepartmentResource extends Resource
             ])
             ->actions([
                 EditAction::make(),
+                DeleteAction::make()
+                    ->visible(fn (Department $record): bool => static::canDelete($record)),
             ]);
     }
 

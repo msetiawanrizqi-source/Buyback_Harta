@@ -15,7 +15,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Permission as SpatiePermission;
 use Spatie\Permission\Traits\HasRoles;
 
@@ -29,6 +31,19 @@ class User extends Authenticatable implements FilamentUser, HasName
     public const PROFILE_AVATAR_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
     protected $primaryKey = 'user_id';
+
+    public function delete(): ?bool
+    {
+        if (! $this->canBeDeleted()) {
+            throw ValidationException::withMessages([
+                'record' => 'Pengguna yang sudah membuat transaksi atau melakukan pemeriksaan tidak dapat dihapus.',
+            ]);
+        }
+
+        return DB::transaction(function (): ?bool {
+            return parent::delete();
+        });
+    }
 
     public function profileAvatarPath(): ?string
     {
@@ -94,6 +109,14 @@ class User extends Authenticatable implements FilamentUser, HasName
             && $this->roles()->where('status', 'active')->exists();
     }
 
+    public function isAdministrator(): bool
+    {
+        return $this->roles()
+            ->where('name', 'Administrator')
+            ->where('status', 'active')
+            ->exists();
+    }
+
     public function getPermissionsViaRoles(): Collection
     {
         $activeRoles = $this->loadMissing('roles')
@@ -139,6 +162,12 @@ class User extends Authenticatable implements FilamentUser, HasName
     public function inspections(): HasMany
     {
         return $this->hasMany(Inspection::class, 'inspected_by', 'user_id');
+    }
+
+    public function canBeDeleted(): bool
+    {
+        return ! $this->buybackTransactions()->exists()
+            && ! $this->inspections()->exists();
     }
 
     /**

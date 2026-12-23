@@ -18,6 +18,7 @@ use App\Filament\Resources\BuybackTransactionResource\Pages\EditBuybackTransacti
 use App\Filament\Resources\BuybackTransactionResource\Pages\ListBuybackTransactions;
 use App\Filament\Resources\ChannelResource\Pages\CreateChannel;
 use App\Filament\Resources\ChannelResource\Pages\ListChannels;
+use App\Filament\Resources\DepartmentResource;
 use App\Filament\Resources\DepartmentResource\Pages\CreateDepartment;
 use App\Filament\Resources\DepartmentResource\Pages\EditDepartment;
 use App\Filament\Resources\DepartmentResource\Pages\ListDepartments;
@@ -30,6 +31,7 @@ use App\Filament\Resources\RoleResource;
 use App\Filament\Resources\RoleResource\Pages\CreateRole as CreateAccessRole;
 use App\Filament\Resources\RoleResource\Pages\EditRole;
 use App\Filament\Resources\RoleResource\Pages\ListRoles;
+use App\Filament\Resources\UserResource;
 use App\Filament\Resources\UserResource\Pages\CreateUser;
 use App\Filament\Resources\UserResource\Pages\EditUser;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
@@ -120,15 +122,21 @@ class FilamentDashboardTest extends TestCase
         Livewire::test(ListUsers::class)
             ->assertCanSeeTableRecords([$user])
             ->assertTableActionDoesNotExist('view')
-            ->assertTableActionDoesNotExist('delete')
+            ->assertTableActionExists('delete')
+            ->assertTableActionHidden('delete', $user)
             ->assertTableActionExists('edit');
         Livewire::test(ListDepartments::class)
             ->assertCanSeeTableRecords([$user->department])
             ->assertTableActionDoesNotExist('view')
-            ->assertTableActionDoesNotExist('delete')
+            ->assertTableActionExists('delete')
+            ->assertTableActionHidden('delete', $user->department)
             ->assertTableActionExists('edit');
         Livewire::test(ListRoles::class)
-            ->assertTableActionDoesNotExist('delete')
+            ->assertTableActionExists('delete')
+            ->assertTableActionHidden(
+                'delete',
+                AccessRole::query()->where('name', 'Administrator')->firstOrFail(),
+            )
             ->assertTableActionExists('edit');
         Livewire::test(EditDepartment::class, ['record' => $user->department->getKey()])
             ->assertActionDoesNotExist('delete')
@@ -142,6 +150,177 @@ class FilamentDashboardTest extends TestCase
         Livewire::test(EditUser::class, ['record' => $user->getKey()])
             ->assertActionDoesNotExist('delete')
             ->assertDontSee('Delete');
+    }
+
+    public function test_administrator_can_delete_unused_access_records(): void
+    {
+        $admin = $this->createUser('active');
+        $unusedDepartment = Department::query()->create([
+            'department_name' => 'Unused Department',
+            'status' => 'inactive',
+        ]);
+        $unusedRole = AccessRole::query()->create([
+            'name' => 'Unused Access Role',
+            'guard_name' => 'web',
+            'status' => 'inactive',
+        ]);
+        $unusedUser = User::query()->create([
+            'department_id' => $admin->department_id,
+            'role_id' => $admin->role_id,
+            'full_name' => 'Unused User',
+            'email' => 'unused-user@example.test',
+            'password_hash' => 'test-password',
+            'status' => 'inactive',
+        ]);
+        $unusedUser->assignRole($unusedRole);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin);
+
+        Livewire::test(ListUsers::class)
+            ->assertTableActionVisible('delete', $unusedUser)
+            ->callTableAction('delete', $unusedUser);
+
+        $this->assertDatabaseMissing('users', ['user_id' => $unusedUser->getKey()]);
+        $this->assertDatabaseMissing('access_model_has_roles', [
+            'model_type' => User::class,
+            'model_id' => $unusedUser->getKey(),
+        ]);
+
+        Livewire::test(ListRoles::class)
+            ->assertTableActionVisible('delete', $unusedRole)
+            ->callTableAction('delete', $unusedRole);
+
+        $this->assertDatabaseMissing('access_roles', ['id' => $unusedRole->getKey()]);
+
+        Livewire::test(ListDepartments::class)
+            ->assertTableActionVisible('delete', $unusedDepartment)
+            ->callTableAction('delete', $unusedDepartment);
+
+        $this->assertDatabaseMissing('departments', ['department_id' => $unusedDepartment->getKey()]);
+    }
+
+    public function test_only_administrators_can_delete_unused_access_records(): void
+    {
+        $admin = $this->createUser('active');
+        $department = Department::query()->create([
+            'department_name' => 'Unassigned Department',
+            'status' => 'active',
+        ]);
+        $role = AccessRole::query()->create([
+            'name' => 'Unassigned Access Role',
+            'guard_name' => 'web',
+            'status' => 'active',
+        ]);
+        $user = User::query()->create([
+            'department_id' => $admin->department_id,
+            'role_id' => $admin->role_id,
+            'full_name' => 'Unassigned User',
+            'email' => 'unassigned-user@example.test',
+            'password_hash' => 'test-password',
+            'status' => 'inactive',
+        ]);
+        $nonAdminRole = AccessRole::query()->create([
+            'name' => 'Non-admin Deleter',
+            'guard_name' => 'web',
+            'status' => 'active',
+        ]);
+        $nonAdminRole->givePermissionTo([
+            'departments.view',
+            'departments.delete',
+            'roles.view',
+            'roles.delete',
+            'users.view',
+            'users.delete',
+        ]);
+        $inactiveAdministratorRole = AccessRole::query()->where('name', 'Administrator')->firstOrFail();
+        $inactiveAdministratorRole->update(['status' => 'inactive']);
+        $admin->syncRoles([$nonAdminRole, $inactiveAdministratorRole]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin);
+
+        $this->assertFalse($admin->isAdministrator());
+        $this->assertFalse(DepartmentResource::canDelete($department));
+        $this->assertFalse(RoleResource::canDelete($role));
+        $this->assertFalse(UserResource::canDelete($user));
+
+        Livewire::test(ListDepartments::class)
+            ->assertTableActionHidden('delete', $department);
+        Livewire::test(ListRoles::class)
+            ->assertTableActionHidden('delete', $role);
+        Livewire::test(ListUsers::class)
+            ->assertTableActionHidden('delete', $user);
+    }
+
+    public function test_access_records_in_use_cannot_be_deleted_directly_or_from_tables(): void
+    {
+        $admin = $this->createUser('active');
+        $adminRole = AccessRole::query()->where('name', 'Administrator')->firstOrFail();
+        $channel = Channel::query()->create([
+            'channel_name' => 'User History Channel',
+            'status' => 'active',
+        ]);
+        $transaction = $this->createDashboardTransaction($admin, (int) $channel->getKey(), 'USER-HISTORY', 'received');
+        $transactionDepartment = Department::query()->create([
+            'department_name' => 'Transaction-only Department',
+            'status' => 'active',
+        ]);
+        $transaction->update(['department_id' => $transactionDepartment->getKey()]);
+        $channelDepartment = Department::query()->create([
+            'department_name' => 'Channel-only Department',
+            'status' => 'active',
+        ]);
+        $this->assignChannelToDepartment((int) $channel->getKey(), (int) $channelDepartment->getKey());
+
+        $inspectionOnlyUser = User::query()->create([
+            'department_id' => $admin->department_id,
+            'role_id' => $admin->role_id,
+            'full_name' => 'Inspection-only User',
+            'email' => 'inspection-only-user@example.test',
+            'password_hash' => 'test-password',
+            'status' => 'inactive',
+        ]);
+        $this->createTransactionWithApprovedAndPendingItems($admin);
+        DB::table('inspections')->update(['inspected_by' => $inspectionOnlyUser->getKey()]);
+
+        $this->assertFalse($admin->department->canBeDeleted());
+        $this->assertFalse($transactionDepartment->canBeDeleted());
+        $this->assertFalse($channelDepartment->canBeDeleted());
+        $this->assertFalse($adminRole->canBeDeleted());
+        $this->assertFalse($admin->canBeDeleted());
+        $this->assertFalse($inspectionOnlyUser->canBeDeleted());
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin);
+
+        Livewire::test(ListDepartments::class)
+            ->assertTableActionHidden('delete', $admin->department)
+            ->assertTableActionHidden('delete', $transactionDepartment)
+            ->assertTableActionHidden('delete', $channelDepartment);
+        Livewire::test(ListRoles::class)
+            ->assertTableActionHidden('delete', $adminRole);
+        Livewire::test(ListUsers::class)
+            ->assertTableActionHidden('delete', $admin)
+            ->assertTableActionHidden('delete', $inspectionOnlyUser);
+
+        foreach ([
+            $admin->department,
+            $transactionDepartment,
+            $channelDepartment,
+            $adminRole,
+            $admin,
+            $inspectionOnlyUser,
+        ] as $record) {
+            try {
+                $record->delete();
+                $this->fail('An access record in use should not be deletable.');
+            } catch (ValidationException) {
+                $this->assertModelExists($record);
+            }
+        }
+
+        $this->assertTrue($admin->fresh()->hasRole('Administrator'));
     }
 
     public function test_user_edit_shows_a_reset_password_action_instead_of_password_field(): void
