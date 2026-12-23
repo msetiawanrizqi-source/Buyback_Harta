@@ -59,6 +59,15 @@ class BuybackTransactionDetails extends Page
         };
     }
 
+    public function backLabel(): string
+    {
+        return match ($this->returnTo) {
+            'completed' => 'Kembali ke daftar transaksi selesai',
+            'dashboard' => 'Kembali ke dashboard',
+            default => 'Kembali ke daftar transaksi',
+        };
+    }
+
     #[Computed]
     public function transaction(): BuybackTransaction
     {

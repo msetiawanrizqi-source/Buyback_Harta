@@ -30,7 +30,7 @@ class PartnerResource extends Resource
 
     private const ADMINISTRATOR_ROLE_NAMES = ['Admin', 'Administrator'];
 
-    protected static string $permissionPrefix = 'channels';
+    protected static string $permissionPrefix = 'partners';
 
     protected static ?string $model = ChannelDepartment::class;
 

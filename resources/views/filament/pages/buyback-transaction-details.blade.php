@@ -41,7 +41,7 @@
                 icon="heroicon-o-arrow-left"
                 href="{{ $this->backUrl() }}"
             >
-                Kembali ke daftar transaksi
+                {{ $this->backLabel() }}
             </x-filament::button>
         </section>
 

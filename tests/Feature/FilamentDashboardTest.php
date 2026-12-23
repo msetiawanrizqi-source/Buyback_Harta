@@ -1974,6 +1974,10 @@ class FilamentDashboardTest extends TestCase
         $this->assertArrayHasKey('buyback.inspect', RoleResource::permissionOptionsForCategory('buyback'));
         $this->assertArrayHasKey('transactions.view', RoleResource::permissionOptionsForCategory('buyback'));
         $this->assertArrayHasKey('items.view', RoleResource::permissionOptionsForCategory('buyback'));
+        $this->assertArrayHasKey('partners.view', RoleResource::permissionOptionsForCategory('master_data'));
+        $this->assertArrayHasKey('partners.create', RoleResource::permissionOptionsForCategory('master_data'));
+        $this->assertArrayHasKey('partners.update', RoleResource::permissionOptionsForCategory('master_data'));
+        $this->assertArrayHasKey('partners.delete', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertArrayHasKey('inspection.checklists.manage', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertArrayHasKey('inspection.recommendations.manage', RoleResource::permissionOptionsForCategory('master_data'));
         $this->assertFalse($role->hasPermissionTo('buyback.inspect'));
@@ -2130,7 +2134,8 @@ class FilamentDashboardTest extends TestCase
             'from' => 'dashboard',
         ]))
             ->assertOk()
-            ->assertSee('href="'.Dashboard::getUrl().'"', false);
+            ->assertSee('href="'.Dashboard::getUrl().'"', false)
+            ->assertSee('Kembali ke dashboard');
 
         $this->assertCount(5, $widget->instance()->getTableRecords());
         $columnLabels = array_values(array_map(
@@ -3416,7 +3421,8 @@ class FilamentDashboardTest extends TestCase
         $this->assertStringContainsString($completedDetailsUrl, $completedTransactionsPage->html());
         $this->get($completedDetailsUrl)
             ->assertOk()
-            ->assertSee('href="'.BuybackItemResource::getUrl('index').'"', false);
+            ->assertSee('href="'.BuybackItemResource::getUrl('index').'"', false)
+            ->assertSee('Kembali ke daftar transaksi selesai');
 
         $this->assertSame(
             [

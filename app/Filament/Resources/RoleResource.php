@@ -54,9 +54,10 @@ class RoleResource extends Resource
             ],
             'master_data' => [
                 'label' => 'Data Master',
-                'description' => 'Kelola channel, jenis emas, checklist pemeriksaan, rekomendasi QC, dan konfigurasi printer.',
+                'description' => 'Kelola channel, partner, jenis emas, checklist pemeriksaan, rekomendasi QC, dan konfigurasi printer.',
                 'prefixes' => [
                     'channels.',
+                    'partners.',
                     'gold-types.',
                     'printers.',
                     'inspection.checklists.manage',
