@@ -751,6 +751,13 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Nonaktifkan')
             ->assertDontSee('Hapus')
             ->assertDontSee('confirmChecklistDelete($wire, '.$checklist->getKey().')', false);
+        Livewire::test(ManualInspectionChecklistPage::class)
+            ->set('selectedGoldTypeId', $goldType->getKey())
+            ->call('deleteChecklist', $checklist->getKey())
+            ->assertDispatched(
+                'sweet-alert',
+                fn (string $event, array $params): bool => $params['title'] === 'Pemeriksaan tidak dapat dihapus',
+            );
         Livewire::test(InspectionRecommendationsPage::class)
             ->assertSee('Sudah digunakan; tidak dapat dihapus')
             ->assertDontSee('confirmQcRecommendationDelete($wire, '.$recommendation->getKey().')', false);
@@ -792,7 +799,15 @@ class FilamentDashboardTest extends TestCase
             'is_active' => true,
         ]);
         $unusedMapping->delete();
-        $unusedChecklist->delete();
+        Livewire::test(ManualInspectionChecklistPage::class)
+            ->set('selectedGoldTypeId', $unusedGoldType->getKey())
+            ->assertSee('confirmChecklistDelete($wire, '.$unusedChecklist->getKey().')', false)
+            ->call('deleteChecklist', $unusedChecklist->getKey())
+            ->assertDispatched(
+                'sweet-alert',
+                fn (string $event, array $params): bool => $params['title'] === 'Pemeriksaan dihapus',
+            )
+            ->assertHasNoErrors();
         $unusedRecommendation->delete();
         $unusedChannel->delete();
         $unusedGoldType->delete();
@@ -1060,8 +1075,8 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Kondisi segel')
             ->assertSee('Pastikan segel tertutup')
             ->assertSee('confirmChecklistDeactivation', false)
-            ->assertDontSee('confirmChecklistDelete', false)
-            ->assertDontSee('Hapus')
+            ->assertSee('confirmChecklistDelete', false)
+            ->assertSee('Hapus')
             ->assertDontSee('wire:confirm', false)
             ->assertSee('dark:bg-gray-900', false);
 
