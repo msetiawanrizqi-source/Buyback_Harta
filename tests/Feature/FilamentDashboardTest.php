@@ -8162,8 +8162,9 @@ class FilamentDashboardTest extends TestCase
         $oldInspectionPage
             ->call('setScaleValue', $checklist->getKey(), '2')
             ->assertSee('Layak Lama')
-            ->assertSee('class="text-warning-500 dark:text-warning-400"', false)
-            ->assertSee('class="qc-recommendation-current-label bg-warning-50 text-warning-700 dark:bg-warning-950 dark:text-warning-300"', false)
+            ->assertSee('class="qc-score-ring-warning"', false)
+            ->assertSee('qc-recommendation-current-label qc-recommendation-current-label-warning', false)
+            ->assertSee('qc-recommendation-icon-warning', false)
             ->call('setScaleValue', $checklist->getKey(), '1');
 
         $this->assertMatchesRegularExpression(

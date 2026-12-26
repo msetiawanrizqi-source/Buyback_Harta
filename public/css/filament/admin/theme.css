@@ -2717,6 +2717,29 @@ html::-webkit-scrollbar {
     line-height: 1rem;
 }
 
+.qc-score-ring-warning {
+    color: #d97706;
+}
+
+.qc-recommendation-icon-warning {
+    color: #d97706;
+}
+
+.qc-recommendation-current-label-warning {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.dark .qc-score-ring-warning,
+.dark .qc-recommendation-icon-warning {
+    color: #fbbf24;
+}
+
+.dark .qc-recommendation-current-label-warning {
+    background: #713f12;
+    color: #fde68a;
+}
+
 .qc-recommendation-current-note {
     display: -webkit-box;
     overflow: hidden;

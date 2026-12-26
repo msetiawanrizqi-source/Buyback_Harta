@@ -10,7 +10,7 @@
         : $qcRecommendation->color;
     $scoreRingClass = match ($recommendationColor) {
         'success' => 'text-success-500 dark:text-success-400',
-        'warning' => 'text-warning-500 dark:text-warning-400',
+        'warning' => 'qc-score-ring-warning',
         'danger' => 'text-danger-500 dark:text-danger-400',
         'gray' => 'text-gray-500 dark:text-gray-400',
         default => 'text-primary-500 dark:text-primary-400',
@@ -21,9 +21,12 @@
         'danger' => 'heroicon-o-x-circle',
         default => 'heroicon-o-information-circle',
     };
+    $recommendationIconClass = $recommendationColor === 'warning'
+        ? 'qc-recommendation-icon-warning'
+        : '';
     $recommendationStatusClass = match ($recommendationColor) {
         'success' => 'bg-success-50 text-success-700 dark:bg-success-950 dark:text-success-300',
-        'warning' => 'bg-warning-50 text-warning-700 dark:bg-warning-950 dark:text-warning-300',
+        'warning' => 'qc-recommendation-current-label-warning',
         'danger' => 'bg-danger-50 text-danger-700 dark:bg-danger-950 dark:text-danger-300',
         'primary', 'info' => 'bg-primary-50 text-primary-700 dark:bg-primary-950 dark:text-primary-300',
         default => 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200',
@@ -44,7 +47,7 @@
                 },
                 'icon_class' => match ($color) {
                     'success' => 'text-success-600 dark:text-success-400',
-                    'warning' => 'text-warning-600 dark:text-warning-400',
+                    'warning' => 'qc-recommendation-icon-warning',
                     'danger' => 'text-danger-600 dark:text-danger-400',
                     default => 'text-gray-500 dark:text-gray-400',
                 },
@@ -575,7 +578,7 @@
                     </div>
                     @if ($qcRecommendation)
                         <div class="qc-recommendation-current-label {{ $recommendationStatusClass }}">
-                            <x-filament::icon :icon="$recommendationIcon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <x-filament::icon :icon="$recommendationIcon" class="h-3.5 w-3.5 shrink-0 {{ $recommendationIconClass }}" aria-hidden="true" />
                             {{ $qcRecommendationLabel }}
                         </div>
                         @if (
