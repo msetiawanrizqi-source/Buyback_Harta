@@ -70,7 +70,6 @@ class InspectionRecommendationsPage extends Page
             'warning' => 'Kuning',
             'danger' => 'Merah',
             'primary' => 'Biru',
-            'gray' => 'Abu-abu',
         ];
     }
 
@@ -108,7 +107,7 @@ class InspectionRecommendationsPage extends Page
             'maximum_score' => '100',
             'recommendation_label' => '',
             'recommendation_text' => '',
-            'color' => 'gray',
+            'color' => 'warning',
             'is_active' => false,
         ];
     }
@@ -142,7 +141,7 @@ class InspectionRecommendationsPage extends Page
             'recommendationRules.*.maximum_score' => ['required', 'numeric', 'max:100', 'decimal:0,2'],
             'recommendationRules.*.recommendation_label' => ['required', 'string', 'max:100', 'distinct:ignore_case'],
             'recommendationRules.*.recommendation_text' => ['required', 'string', 'max:1000'],
-            'recommendationRules.*.color' => ['required', 'in:success,warning,danger,primary,gray'],
+            'recommendationRules.*.color' => ['required', 'in:success,warning,danger,primary'],
             'recommendationRules.*.is_active' => ['required', 'boolean'],
         ], [
             'recommendationRules.*.minimum_score.required' => 'Skor minimum wajib diisi.',
@@ -282,7 +281,9 @@ class InspectionRecommendationsPage extends Page
                 'maximum_score' => number_format((float) $recommendation->maximum_score, 2, '.', ''),
                 'recommendation_label' => $recommendation->recommendation_label ?: $recommendation->recommendation_text,
                 'recommendation_text' => $recommendation->recommendation_text,
-                'color' => $recommendation->color ?: 'gray',
+                'color' => $recommendation->color && $recommendation->color !== 'gray'
+                    ? $recommendation->color
+                    : 'warning',
                 'is_active' => (bool) $recommendation->is_active,
             ])
             ->all();
@@ -294,7 +295,7 @@ class InspectionRecommendationsPage extends Page
                 'maximum_score' => '100',
                 'recommendation_label' => '',
                 'recommendation_text' => '',
-                'color' => 'gray',
+                'color' => 'warning',
                 'is_active' => true,
             ]];
         }

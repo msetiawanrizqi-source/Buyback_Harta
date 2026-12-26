@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Filament\Pages\Dashboard;
 use App\Models\User;
+use Filament\Notifications\Notification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -80,12 +82,14 @@ class UpdateProfileController extends Controller
             $user->save();
         }
 
-        return back()->with(
-            'profile_status',
-            $request->boolean('remove_avatar')
+        Notification::make()
+            ->success()
+            ->title($request->boolean('remove_avatar')
                 ? 'Foto profil berhasil dihapus.'
-                : 'Profil berhasil diperbarui.',
-        );
+                : 'Profil berhasil diperbarui.')
+            ->send();
+
+        return redirect()->to(Dashboard::getUrl());
     }
 
     /**

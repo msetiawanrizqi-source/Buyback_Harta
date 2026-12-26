@@ -5,7 +5,9 @@
     $recommendationRules = $this->transaction->inspectionRecommendationsForHistory() ?? collect();
     $detailsChecklist = $this->scaleDetailsChecklist();
     $detailsWeight = $detailsChecklist ? $this->itemWeightPercentage($detailsChecklist) : null;
-    $recommendationColor = $qcRecommendation?->color ?? 'primary';
+    $recommendationColor = in_array($qcRecommendation?->color, [null, 'gray'], true)
+        ? 'warning'
+        : $qcRecommendation->color;
     $scoreRingClass = match ($recommendationColor) {
         'success' => 'text-success-500 dark:text-success-400',
         'warning' => 'text-warning-500 dark:text-warning-400',
@@ -30,7 +32,7 @@
         ->where('is_active', true)
         ->sortByDesc('minimum_score')
         ->map(function ($rule): array {
-            $color = $rule->color ?: 'gray';
+            $color = $rule->color && $rule->color !== 'gray' ? $rule->color : 'warning';
 
             return [
                 'rule' => $rule,

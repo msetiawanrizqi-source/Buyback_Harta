@@ -62,6 +62,7 @@ use Filament\Actions\DeleteAction as PageDeleteAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification;
 use Filament\Pages\Auth\Login;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
@@ -405,7 +406,8 @@ class FilamentDashboardTest extends TestCase
                 'full_name' => 'Rizqi Admin',
                 'email' => 'rizqi@example.test',
             ])
-            ->assertRedirect('/admin/profile');
+            ->assertRedirect('/admin');
+        Notification::assertNotified('Profil berhasil diperbarui.');
 
         $this->assertDatabaseHas('users', [
             'user_id' => $user->user_id,
@@ -462,7 +464,8 @@ class FilamentDashboardTest extends TestCase
                     $avatarContent,
                 ),
             ])
-            ->assertRedirect('/admin/profile');
+            ->assertRedirect('/admin');
+        Notification::assertNotified('Profil berhasil diperbarui.');
 
         $avatarPath = $user->fresh()->avatar_path;
         $legacyAvatarPath = "avatars/{$user->getKey()}.png";
@@ -482,7 +485,7 @@ class FilamentDashboardTest extends TestCase
                 'full_name' => $user->full_name,
                 'avatar' => UploadedFile::fake()->createWithContent('avatar.png', $avatarContent),
             ])
-            ->assertRedirect('/admin/profile');
+            ->assertRedirect('/admin');
 
         $updatedUser = $user->fresh();
         $updatedAvatarPath = $updatedUser->avatar_path;
@@ -506,8 +509,8 @@ class FilamentDashboardTest extends TestCase
                 'full_name' => $user->full_name,
                 'remove_avatar' => '1',
             ])
-            ->assertRedirect('/admin/profile')
-            ->assertSessionHas('profile_status', 'Foto profil berhasil dihapus.');
+            ->assertRedirect('/admin');
+        Notification::assertNotified('Foto profil berhasil dihapus.');
 
         Storage::disk('public')->assertMissing([$updatedAvatarPath, $legacyAvatarPath]);
         $this->assertNull($user->fresh()->profileAvatarUrl());
@@ -8094,7 +8097,7 @@ class FilamentDashboardTest extends TestCase
             'maximum_score' => '100.00',
             'recommendation_label' => 'Layak Lama',
             'recommendation_text' => 'Rekomendasi layak lama.',
-            'color' => 'success',
+            'color' => 'gray',
             'is_active' => true,
         ]);
         $oldTransaction->forceFill([
@@ -8155,6 +8158,13 @@ class FilamentDashboardTest extends TestCase
             ->set('qcNotes', 'Catatan QC lama')
             ->assertSee('Perlu Catatan Lama')
             ->assertSee('50%');
+
+        $oldInspectionPage
+            ->call('setScaleValue', $checklist->getKey(), '2')
+            ->assertSee('Layak Lama')
+            ->assertSee('class="text-warning-500 dark:text-warning-400"', false)
+            ->assertSee('class="qc-recommendation-current-label bg-warning-50 text-warning-700 dark:bg-warning-950 dark:text-warning-300"', false)
+            ->call('setScaleValue', $checklist->getKey(), '1');
 
         $this->assertMatchesRegularExpression(
             '/class="qc-assessment-item-score[^"]*">\s*50\s*<\/td>/',
