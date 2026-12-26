@@ -8074,6 +8074,10 @@ class FilamentDashboardTest extends TestCase
             'scale_options' => [
                 ['value' => 1, 'percentage' => '50.00', 'description' => 'Segel lama bermasalah', 'result' => 'fail', 'requires_note' => true, 'note_label' => 'Alasan kerusakan'],
                 ['value' => 2, 'percentage' => '100.00', 'description' => 'Segel lama baik', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
+                ['value' => 3, 'percentage' => '49.99', 'description' => 'Di bawah ambang minimum', 'result' => 'fail', 'requires_note' => false, 'note_label' => null],
+                ['value' => 4, 'percentage' => '79.99', 'description' => 'Di bawah ambang tinggi', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
+                ['value' => 5, 'percentage' => '80.00', 'description' => 'Ambang tinggi', 'result' => 'pass', 'requires_note' => false, 'note_label' => null],
+                ['value' => 6, 'percentage' => '0.00', 'description' => 'Skor minimum', 'result' => 'fail', 'requires_note' => false, 'note_label' => null],
             ],
             'is_required' => true,
             'weight_percentage' => '100.00',
@@ -8127,6 +8131,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('Ambang Penilaian Rekomendasi:')
             ->assertSee('qc-recommendation-threshold-list', false)
             ->assertSee('qc-recommendation-threshold-row', false)
+            ->assertSee('qc-score-ring-neutral', false)
             ->assertSee('Perlu Catatan Lama')
             ->assertSee('60,01–100,00%')
             ->assertSee('qc-assessment-table', false)
@@ -8153,6 +8158,20 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('qc-recommendation-current-note', false)
             ->assertSee('Perlu Catatan Lama')
             ->assertSee('50%')
+            ->assertSee('qc-score-ring-medium', false)
+            ->call('setScaleValue', $checklist->getKey(), '3')
+            ->assertSee('49,99%')
+            ->assertSee('qc-score-ring-low', false)
+            ->call('setScaleValue', $checklist->getKey(), '4')
+            ->assertSee('79,99%')
+            ->assertSee('qc-score-ring-medium', false)
+            ->call('setScaleValue', $checklist->getKey(), '5')
+            ->assertSee('80%')
+            ->assertSee('qc-score-ring-high', false)
+            ->call('setScaleValue', $checklist->getKey(), '6')
+            ->assertSee('0%')
+            ->assertSee('qc-score-ring-low', false)
+            ->call('setScaleValue', $checklist->getKey(), '1')
             ->call('saveInspection')
             ->assertHasNoErrors()
             ->set('qcNotes', 'Catatan QC lama')
@@ -8162,7 +8181,7 @@ class FilamentDashboardTest extends TestCase
         $oldInspectionPage
             ->call('setScaleValue', $checklist->getKey(), '2')
             ->assertSee('Layak Lama')
-            ->assertSee('class="qc-score-ring-warning"', false)
+            ->assertSee('qc-score-ring-high', false)
             ->assertSee('qc-recommendation-current-label qc-recommendation-current-label-warning', false)
             ->assertSee('qc-recommendation-icon-warning', false)
             ->call('setScaleValue', $checklist->getKey(), '1');
@@ -8244,7 +8263,7 @@ class FilamentDashboardTest extends TestCase
         $oldChecklistSnapshot = collect($oldTarget->fresh()->inspection_checklists_snapshot)
             ->firstWhere('checklist_id', $checklist->getKey());
         $this->assertSame('100.00', $oldChecklistSnapshot['weight_percentage']);
-        $this->assertCount(2, $oldChecklistSnapshot['scale_options']);
+        $this->assertCount(6, $oldChecklistSnapshot['scale_options']);
 
         $this->get(BuybackTransactionDetails::getUrl(['record' => $oldTransaction->getKey()]))
             ->assertOk()

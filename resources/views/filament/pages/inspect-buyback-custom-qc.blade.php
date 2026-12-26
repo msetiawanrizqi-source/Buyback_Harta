@@ -8,12 +8,11 @@
     $recommendationColor = in_array($qcRecommendation?->color, [null, 'gray'], true)
         ? 'warning'
         : $qcRecommendation->color;
-    $scoreRingClass = match ($recommendationColor) {
-        'success' => 'text-success-500 dark:text-success-400',
-        'warning' => 'qc-score-ring-warning',
-        'danger' => 'text-danger-500 dark:text-danger-400',
-        'gray' => 'text-gray-500 dark:text-gray-400',
-        default => 'text-primary-500 dark:text-primary-400',
+    $scoreRingClass = match (true) {
+        $qcScore === null => 'qc-score-ring-neutral',
+        $qcScore >= 80 => 'qc-score-ring-high',
+        $qcScore >= 50 => 'qc-score-ring-medium',
+        default => 'qc-score-ring-low',
     };
     $recommendationIcon = match ($recommendationColor) {
         'success' => 'heroicon-o-check-circle',
@@ -553,7 +552,7 @@
                                 fill="none"
                                 stroke="currentColor"
                                 stroke-width="8"
-                                class="text-gray-200 dark:text-gray-700"
+                                class="qc-score-ring-track"
                             />
                             <circle
                                 cx="50"

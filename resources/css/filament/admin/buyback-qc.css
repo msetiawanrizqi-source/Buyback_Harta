@@ -1,0 +1,51 @@
+.qc-score-ring-track {
+    color: #e4e4e7;
+}
+
+.dark .qc-score-ring-track {
+    color: #3f3f46;
+}
+
+.qc-score-ring-neutral {
+    color: #a1a1aa;
+}
+
+.qc-score-ring-high {
+    color: #16a34a;
+}
+
+.qc-score-ring-medium,
+.qc-recommendation-icon-warning {
+    color: #d97706;
+}
+
+.qc-score-ring-low {
+    color: #dc2626;
+}
+
+.qc-recommendation-current-label-warning {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.dark .qc-score-ring-neutral {
+    color: #71717a;
+}
+
+.dark .qc-score-ring-high {
+    color: #4ade80;
+}
+
+.dark .qc-score-ring-medium,
+.dark .qc-recommendation-icon-warning {
+    color: #fbbf24;
+}
+
+.dark .qc-score-ring-low {
+    color: #f87171;
+}
+
+.dark .qc-recommendation-current-label-warning {
+    background: #713f12;
+    color: #fde68a;
+}
