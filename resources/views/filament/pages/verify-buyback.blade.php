@@ -157,7 +157,7 @@
                 </p>
             @endif
 
-            <section class="mt-6 border-t border-gray-200 pt-4 dark:border-gray-700">
+            <section hidden class="mt-6 border-t border-gray-200 pt-4 dark:border-gray-700">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <p class="m-0 text-sm text-gray-600 dark:text-gray-300">
                         QR atau barcode tidak terbaca? Cari kode produk Micro Goldbar atau Small Goldbar.
@@ -176,19 +176,23 @@
                     <section class="mt-4 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
                         <h3 class="m-0 text-base font-semibold text-gray-950 dark:text-white">Cari kode QR / barcode</h3>
                         <p class="mb-4 mt-2 text-sm text-gray-500 dark:text-gray-400">
-                            Masukkan kode produk Micro Goldbar atau Small Goldbar yang aktif di katalog.
+                            Masukkan link/slug QR, barcode katalog, atau kode produksi (contoh: BDRCeMuKl).
                         </p>
-                        <form wire:submit="scanManual" class="flex flex-col gap-3 sm:flex-row">
+                        <form x-on:submit.prevent="submitManualLookup($event)" class="flex flex-col gap-3 sm:flex-row">
                             <input
                                 id="barcodeInput"
                                 type="text"
                                 wire:model="barcodeInput"
-                                placeholder="Contoh:q.hrta-dev.com/2qrvUEOX"
+                                placeholder="BDRCeMuKl atau q.hrta-dev.com/2qrvUEOX"
                                 autocomplete="off"
                                 maxlength="191"
                                 class="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-950 placeholder:text-gray-400 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-950 dark:text-white"
                             />
-                            <x-filament::button type="submit" icon="heroicon-o-magnifying-glass">
+                            <x-filament::button
+                                type="submit"
+                                icon="heroicon-o-magnifying-glass"
+                                x-bind:disabled="scanInProgress"
+                            >
                                 Cari
                             </x-filament::button>
                         </form>

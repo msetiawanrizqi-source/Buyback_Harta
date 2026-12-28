@@ -6702,6 +6702,7 @@ class FilamentDashboardTest extends TestCase
                 'item' => $itemId,
                 'scan_mode' => 'hardware',
             ]))
+            ->assertSet('verifiedGoldInfo.source_type', 'usb')
             ->assertSet('scanMode', 'hardware');
     }
 
@@ -10076,6 +10077,8 @@ class FilamentDashboardTest extends TestCase
                         'series' => 'Custom',
                         'sku' => 'GBCLK-25B002/01-99',
                         'kode_item_core' => '86811250007-1',
+                        'kadar' => '99.99',
+                        'keaslian' => 'Asli',
                     ],
                 ],
             ]),
@@ -10089,6 +10092,9 @@ class FilamentDashboardTest extends TestCase
             ->call('scanManual')
             ->assertNoRedirect()
             ->assertSet('qresWasVerified', true)
+            ->assertSet('verifiedGoldInfo.source_type', 'manual_link')
+            ->assertSet('verifiedGoldInfo.purity', '99.99')
+            ->assertSet('verifiedGoldInfo.authenticity', 'Asli')
             ->assertSee('1 dari 2 barang');
 
         $component->call('verifyQR', 'q.hrta-dev.com/QR-SECOND-ITEM');
@@ -10105,6 +10111,7 @@ class FilamentDashboardTest extends TestCase
             ]))
             ->assertSet('qresWasVerified', true)
             ->assertSet('barcodeWasRecognized', true)
+            ->assertSet('verifiedGoldInfo.source_type', 'camera')
             ->assertSet('verifiedGoldInfo.product_name', 'EmasKU - 0.25 gr, BSI, Regular, Green');
 
         Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
@@ -10121,6 +10128,7 @@ class FilamentDashboardTest extends TestCase
             'production_code_snapshot' => 'BDRCeMuKl',
             'sku_snapshot' => 'GBCLK-25B002/01-99',
             'weight_snapshot' => '0.250',
+            'authenticity_snapshot' => 'Asli',
             'purity_snapshot' => null,
             'item_status' => 'pending',
         ]);
@@ -10196,7 +10204,8 @@ class FilamentDashboardTest extends TestCase
             ->test(VerifyBuyback::class)
             ->call('scanBarcode', 'q.hrta-dev.com/2qrvUEOX', 'hardware')
             ->assertSet('scanMode', 'hardware')
-            ->assertSet('qresWasVerified', true);
+            ->assertSet('qresWasVerified', true)
+            ->assertSet('verifiedGoldInfo.source_type', 'usb');
 
         $itemId = (int) DB::table('buyback_items')
             ->where('transaction_id', $transactionId)
@@ -10448,6 +10457,33 @@ class FilamentDashboardTest extends TestCase
         $this->assertDatabaseCount('buyback_items', 0);
     }
 
+    public function test_scanning_qr_with_rejected_qrem_credentials_shows_authentication_error(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        config([
+            'services.qrem.url' => 'https://qremasku.hrta-dev.com/api/get/item/by_link',
+            'services.qrem.username' => 'testAPI',
+            'services.qrem.api_key' => 'test-api-key',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'qremasku.hrta-dev.com/api/get/item/by_link' => Http::response([
+                'status' => '401',
+                'message' => 'api_key=must-not-be-shown',
+            ], 401),
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('verifyQR', 'q.hrta-dev.com/QR-AUTH-ERROR')
+            ->assertSet('qresStatus', 'Kredensial layanan verifikasi QR ditolak. Hubungi administrator.')
+            ->assertDontSee('must-not-be-shown')
+            ->assertSet('qresWasVerified', false);
+
+        $this->assertDatabaseCount('buyback_items', 0);
+    }
+
     public function test_scanning_qr_outside_reception_target_shows_a_clear_target_error(): void
     {
         [$transactionId, , , $goldTypeId] = $this->createScannerTransaction(withProduct: true);
@@ -10502,7 +10538,8 @@ class FilamentDashboardTest extends TestCase
             ->set('barcodeInput', $barcode)
             ->call('scanManual')
             ->assertHasNoErrors()
-            ->assertSet('barcodeWasRecognized', true);
+            ->assertSet('barcodeWasRecognized', true)
+            ->assertSet('verifiedGoldInfo.source_type', 'manual_code');
 
         $this->assertDatabaseHas('buyback_items', [
             'transaction_id' => $transactionId,
@@ -10739,7 +10776,7 @@ class FilamentDashboardTest extends TestCase
         ]);
     }
 
-    public function test_manual_code_input_can_be_opened_from_the_scan_page(): void
+    public function test_manual_code_lookup_controls_remain_hidden(): void
     {
         $transactionId = $this->createScannerTransaction();
 
@@ -10747,12 +10784,71 @@ class FilamentDashboardTest extends TestCase
 
         Livewire::withQueryParams(['transaction' => $transactionId])
             ->test(VerifyBuyback::class)
-            ->assertSee('QR atau barcode tidak terbaca? Cari kode produk Micro Goldbar atau Small Goldbar.')
+            ->assertDontSee('Verifikasi QR Code')
+            ->assertSee('Kembali ke dashboard')
+            ->assertSee('<section hidden', false)
             ->call('toggleManualCodeInput')
             ->assertSet('manualCodeInputVisible', true)
-            ->assertSee('Cari kode QR / barcode')
-            ->assertSee('Cari');
+            ->assertSee('<section hidden', false);
+    }
 
+    public function test_manual_production_code_lookup_is_explicitly_unsupported_without_qrem_request(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        Http::preventStrayRequests();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->set('qresStatus', 'hasil lama')
+            ->set('qresWasVerified', true)
+            ->call('scanManual', 'BDRCeMuKl', 1)
+            ->assertSet('qresStatus', 'Pencarian kode produksi belum didukung oleh kontrak API QREM.')
+            ->assertSet('qresWasVerified', false)
+            ->assertSet('verifiedGoldInfo', null)
+            ->assertDispatched('sweet-alert', fn (string $event, array $params): bool => $params['title'] === 'Pencarian kode belum didukung');
+
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('buyback_items', 0);
+    }
+
+    public function test_stale_manual_lookup_request_cannot_replace_the_latest_result(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        Http::preventStrayRequests();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanManual', 'BDRCeMuKl', 2)
+            ->set('qresStatus', 'hasil terbaru')
+            ->set('qresWasVerified', false)
+            ->call('scanManual', '2qrvUEOX', 1)
+            ->assertSet('qresStatus', 'hasil terbaru')
+            ->assertSet('verificationRequestToken', 2);
+
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('buyback_items', 0);
+    }
+
+    public function test_invalid_manual_lookup_is_rejected_before_making_an_http_request(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        Http::preventStrayRequests();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanManual', '', 1)
+            ->assertHasErrors('barcodeInput')
+            ->assertSet('verificationRequestToken', 1);
+
+        Livewire::withQueryParams(['transaction' => $transactionId])
+            ->test(VerifyBuyback::class)
+            ->call('scanManual', 'has spaces', 1)
+            ->assertHasErrors('barcodeInput');
+
+        Http::assertNothingSent();
     }
 
     public function test_duplicate_barcode_is_not_added_twice_to_one_transaction(): void

@@ -14,6 +14,7 @@ document.addEventListener('alpine:init', () => {
         lastCodeAt: 0,
         lastDecodeMessageAt: 0,
         scanInProgress: false,
+        requestSequence: 0,
 
         init() {
             if (this.scanMode === 'hardware') {
@@ -58,6 +59,41 @@ document.addEventListener('alpine:init', () => {
             await this.handleHardwareScan(code);
         },
 
+        async submitManualLookup(event) {
+            const input = event.currentTarget.querySelector('#barcodeInput')?.value ?? '';
+
+            if (this.scanInProgress) {
+                return;
+            }
+
+            this.scanInProgress = true;
+            const requestToken = ++this.requestSequence;
+            this.cameraError = false;
+            this.cameraMessage = 'Memeriksa kode...';
+
+            try {
+                await this.$wire.scanManual(input, requestToken);
+
+                if (requestToken !== this.requestSequence) {
+                    return;
+                }
+
+                this.cameraMessage = '';
+                this.cameraError = !this.$wire.barcodeWasRecognized && !this.$wire.qresWasVerified;
+            } catch {
+                if (requestToken !== this.requestSequence) {
+                    return;
+                }
+
+                this.cameraMessage = 'Kode gagal diperiksa. Coba lagi.';
+                this.cameraError = true;
+            } finally {
+                if (requestToken === this.requestSequence) {
+                    this.scanInProgress = false;
+                }
+            }
+        },
+
         async handleHardwareScan(code) {
             if (this.scanInProgress || (code === this.lastCode && Date.now() - this.lastCodeAt < 2000)) {
                 return;
@@ -68,17 +104,29 @@ document.addEventListener('alpine:init', () => {
             this.lastCodeAt = Date.now();
             this.cameraError = false;
             this.cameraMessage = 'Kode terbaca. Memverifikasi data emas...';
+            const requestToken = ++this.requestSequence;
 
             try {
-                await this.$wire.scanBarcode(code, this.scanMode);
+                await this.$wire.scanBarcode(code, this.scanMode, requestToken);
+
+                if (requestToken !== this.requestSequence) {
+                    return;
+                }
+
                 this.cameraMessage = '';
                 this.cameraError = !this.$wire.barcodeWasRecognized && !this.$wire.qresWasVerified;
             } catch {
+                if (requestToken !== this.requestSequence) {
+                    return;
+                }
+
                 this.cameraMessage = 'Kode terbaca, tetapi gagal dikirim ke aplikasi. Coba scan ulang.';
                 this.cameraError = true;
                 this.lastCode = null;
             } finally {
-                this.scanInProgress = false;
+                if (requestToken === this.requestSequence) {
+                    this.scanInProgress = false;
+                }
 
                 if (this.scanMode === 'hardware') {
                     await this.$nextTick();
@@ -162,18 +210,30 @@ document.addEventListener('alpine:init', () => {
             this.lastCode = decodedText;
             this.lastCodeAt = Date.now();
             this.cameraMessage = 'QR code terbaca. Memverifikasi data emas...';
+            const requestToken = ++this.requestSequence;
 
             try {
-                await this.$wire.verifyQR(decodedText);
+                await this.$wire.verifyQR(decodedText, this.scanMode, requestToken);
+
+                if (requestToken !== this.requestSequence) {
+                    return;
+                }
+
                 this.cameraMessage = '';
                 this.cameraError = !this.$wire.qresWasVerified;
                 await this.stopCamera();
             } catch {
+                if (requestToken !== this.requestSequence) {
+                    return;
+                }
+
                 this.cameraMessage = 'Barcode terbaca, tetapi gagal dikirim ke aplikasi. Coba scan ulang.';
                 this.lastCode = null;
                 await this.stopCamera();
             } finally {
-                this.scanInProgress = false;
+                if (requestToken === this.requestSequence) {
+                    this.scanInProgress = false;
+                }
             }
         },
 

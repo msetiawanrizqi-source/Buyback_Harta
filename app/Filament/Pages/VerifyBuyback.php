@@ -5,13 +5,20 @@ namespace App\Filament\Pages;
 use App\Models\BuybackItem;
 use App\Models\BuybackTransaction;
 use App\Models\GoldProduct;
+use App\Services\Buyback\QrLookupException;
+use App\Services\Buyback\QrLookupFailure;
+use App\Services\Buyback\QrLookupInput;
+use App\Services\Buyback\QrLookupType;
+use App\Services\Buyback\QrVerificationResult;
+use App\Services\Buyback\QrVerificationService;
+use App\Services\Buyback\QrVerificationSource;
+use App\Services\Buyback\UnsupportedLookupException;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 
@@ -42,6 +49,9 @@ class VerifyBuyback extends Page
 
     public bool $qresWasVerified = false;
 
+    #[Locked]
+    public int $verificationRequestToken = 0;
+
     /**
      * @var array{
      *     link: ?string,
@@ -51,7 +61,10 @@ class VerifyBuyback extends Page
      *     collection: ?string,
      *     series: ?string,
      *     sku: ?string,
-     *     item_core_code: ?string
+     *     item_core_code: ?string,
+     *     purity: ?string,
+     *     authenticity: ?string,
+     *     source_type: 'camera'|'usb'|'manual_link'|'manual_code'
      * }|null
      */
     #[Locked]
@@ -96,11 +109,6 @@ class VerifyBuyback extends Page
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('verifyQres')
-                ->label('Verifikasi QR Code')
-                ->icon('heroicon-o-qr-code')
-                ->color('primary')
-                ->action('openQresModal'),
             Action::make('backToDashboard')
                 ->label('Kembali ke dashboard')
                 ->icon('heroicon-o-arrow-left')
@@ -114,21 +122,58 @@ class VerifyBuyback extends Page
         $this->dispatch('openQresModal');
     }
 
-    public function scanManual(): void
+    public function scanManual(?string $submittedInput = null, ?int $requestToken = null): void
     {
+        abort_unless(auth()->user()?->can('buyback.scan'), 403);
+
+        $requestToken = $this->beginVerificationRequest($requestToken);
+
+        if ($requestToken === null) {
+            return;
+        }
+
+        if ($submittedInput !== null) {
+            $this->barcodeInput = $submittedInput;
+        }
+
+        $this->resetVerificationState();
+
         $this->validate([
             'barcodeInput' => ['required', 'string', 'max:191'],
         ]);
 
-        $code = trim($this->barcodeInput);
-
-        if (str_contains(mb_strtolower($code), 'q.hrta-dev.com/')) {
-            $this->verifyQresLink($code, $this->scanMode);
+        try {
+            $input = QrLookupInput::from($this->barcodeInput);
+        } catch (InvalidArgumentException $exception) {
+            $this->addError('barcodeInput', $exception->getMessage());
 
             return;
         }
 
-        $this->scanBarcode($code);
+        if ($input->type === QrLookupType::Barcode) {
+            $this->scanBarcode(
+                $input->value,
+                $this->scanMode,
+                $requestToken,
+                beginRequest: false,
+                source: QrVerificationSource::ManualCode,
+            );
+
+            return;
+        }
+
+        $source = $input->type === QrLookupType::ProductionCode
+            ? QrVerificationSource::ManualCode
+            : QrVerificationSource::ManualLink;
+
+        $this->verifyQresLink(
+            $input->value,
+            $this->scanMode,
+            $source,
+            $requestToken,
+            $input,
+            beginRequest: false,
+        );
     }
 
     public function toggleManualCodeInput(): void
@@ -136,14 +181,30 @@ class VerifyBuyback extends Page
         $this->manualCodeInputVisible = ! $this->manualCodeInputVisible;
     }
 
-    public function scanBarcode(mixed $code, string $scanMode = 'camera'): void
-    {
+    public function scanBarcode(
+        mixed $code,
+        string $scanMode = 'camera',
+        ?int $requestToken = null,
+        bool $beginRequest = true,
+        ?QrVerificationSource $source = null,
+    ): void {
         abort_unless(auth()->user()?->can('buyback.scan'), 403);
 
+        $requestToken = $beginRequest
+            ? $this->beginVerificationRequest($requestToken)
+            : ($requestToken ?? $this->verificationRequestToken);
+
+        if ($requestToken === null) {
+            return;
+        }
+
         $this->scanMode = $scanMode === 'hardware' ? 'hardware' : 'camera';
-        $this->verifiedGoldInfo = null;
-        $this->qresStatus = null;
-        $this->qresWasVerified = false;
+        $source ??= $this->scanMode === 'hardware'
+            ? QrVerificationSource::Usb
+            : QrVerificationSource::Camera;
+        if ($beginRequest) {
+            $this->resetVerificationState();
+        }
 
         if ($this->hasReachedItemLimit($this->transaction)) {
             $this->rejectScanAtItemLimit();
@@ -167,8 +228,21 @@ class VerifyBuyback extends Page
             return;
         }
 
-        if (str_contains(mb_strtolower($barcode), 'q.hrta-dev.com/')) {
-            $this->verifyQresLink($barcode, $this->scanMode);
+        try {
+            $lookupInput = QrLookupInput::from($barcode);
+        } catch (InvalidArgumentException) {
+            $lookupInput = null;
+        }
+
+        if ($lookupInput?->type === QrLookupType::Link) {
+            $this->verifyQresLink(
+                $barcode,
+                $this->scanMode,
+                $source,
+                $requestToken,
+                $lookupInput,
+                beginRequest: false,
+            );
 
             return;
         }
@@ -276,17 +350,47 @@ class VerifyBuyback extends Page
         $this->barcodeWasRecognized = true;
         $typeLabel = $item->goldTypeLabelForHistory() ?? 'Jenis belum ditentukan';
         $this->scanStatus = "Barcode {$barcode} dikenali — {$typeLabel}.";
+        $this->verifiedGoldInfo = (new QrVerificationResult(
+            link: null,
+            productionCode: $product->production_code,
+            weight: is_numeric($product->weight) ? (string) $product->weight : null,
+            purity: is_numeric($product->purity) ? (string) $product->purity : null,
+            authenticity: $product->authenticity_status,
+            productName: $product->goldType?->type_name,
+            collection: null,
+            series: null,
+            sku: null,
+            itemCoreCode: $barcode,
+            source: $source,
+        ))->toState();
         $this->barcodeInput = '';
         unset($this->scannedItems);
 
         $this->redirectToInspectionWhenScannableTargetReached($item);
     }
 
-    public function verifyQresLink(?string $scannedLink = null, string $scanMode = 'camera'): void
-    {
+    public function verifyQresLink(
+        ?string $scannedLink = null,
+        string $scanMode = 'camera',
+        QrVerificationSource $source = QrVerificationSource::Camera,
+        ?int $requestToken = null,
+        ?QrLookupInput $lookupInput = null,
+        bool $beginRequest = true,
+    ): void {
         abort_unless(auth()->user()?->can('buyback.scan'), 403);
 
+        $requestToken = $beginRequest
+            ? $this->beginVerificationRequest($requestToken)
+            : ($requestToken ?? $this->verificationRequestToken);
+
+        if ($requestToken === null) {
+            return;
+        }
+
         $this->scanMode = $scanMode === 'hardware' ? 'hardware' : 'camera';
+        if ($beginRequest) {
+            $this->resetVerificationState();
+        }
 
         if ($this->hasReachedItemLimit($this->transaction)) {
             $this->rejectScanAtItemLimit();
@@ -294,28 +398,37 @@ class VerifyBuyback extends Page
             return;
         }
 
-        $link = trim($scannedLink ?? $this->barcodeInput);
-        $link = preg_replace('~^https?://~i', '', $link) ?? $link;
-        $this->verifiedGoldInfo = null;
-        $this->qresWasVerified = false;
-        $this->barcodeWasRecognized = false;
-        $this->qresStatus = null;
-        $this->scanStatus = null;
-
-        if ($link === '' || mb_strlen($link) > 255) {
-            $this->qresStatus = 'Link QR tidak valid.';
-
-            $this->dispatch(
-                'sweet-alert',
-                icon: 'error',
-                title: 'Link tidak valid',
-                text: 'Masukkan link dari hasil scan QR code.',
+        try {
+            $lookupInput ??= QrLookupInput::from($scannedLink ?? $this->barcodeInput);
+        } catch (InvalidArgumentException $exception) {
+            $this->showLookupFailure(
+                new QrLookupException(QrLookupFailure::InvalidResponse, $exception->getMessage()),
+                $requestToken,
             );
 
             return;
         }
 
-        if ($this->transaction->items()->where('qr_link_snapshot', $link)->exists()) {
+        if ($lookupInput->type === QrLookupType::Barcode) {
+            $this->showLookupFailure(
+                new QrLookupException(QrLookupFailure::InvalidResponse, 'Masukkan link atau slug QR, bukan barcode produk.'),
+                $requestToken,
+            );
+
+            return;
+        }
+
+        $link = match ($lookupInput->type) {
+            QrLookupType::Link => $lookupInput->value,
+            QrLookupType::Slug => 'q.hrta-dev.com/'.$lookupInput->value,
+            QrLookupType::ProductionCode => $lookupInput->value,
+            QrLookupType::Barcode => '',
+        };
+
+        if (
+            $lookupInput->type !== QrLookupType::ProductionCode
+            && $this->transaction->items()->where('qr_link_snapshot', $link)->exists()
+        ) {
             $this->qresStatus = "QR {$link} sudah ada di transaksi ini.";
 
             $this->dispatch(
@@ -328,105 +441,17 @@ class VerifyBuyback extends Page
             return;
         }
 
-        $apiKey = config('services.qrem.api_key');
-
-        if (! is_string($apiKey) || trim($apiKey) === '') {
-            Log::warning('QREM verification is missing API credentials.', [
-                'transaction_id' => $this->transactionId,
-            ]);
-
-            $this->qresStatus = 'API key QREM belum diatur. Isi QREM_API_KEY di .env lalu jalankan php artisan config:clear.';
-
-            $this->dispatch(
-                'sweet-alert',
-                icon: 'error',
-                title: 'Konfigurasi QREM belum lengkap',
-                text: $this->qresStatus,
-            );
-
-            return;
-        }
-
         try {
-            $response = Http::asForm()
-                ->connectTimeout(5)
-                ->timeout(15)
-                ->withOptions(['verify' => config('services.qrem.ca_bundle')])
-                ->post(config('services.qrem.url'), [
-                    'username' => config('services.qrem.username', 'testAPI'),
-                    'api_key' => $apiKey,
-                    'link' => $link,
-                ]);
-        } catch (ConnectionException $exception) {
-            Log::warning('QREM verification request could not connect.', [
-                'transaction_id' => $this->transactionId,
-                'exception' => $exception::class,
-                'message' => $exception->getMessage(),
-            ]);
-
-            $this->qresStatus = 'Periksa kembali QR yang dimasukkan. Jika QR sudah benar, periksa koneksi server lalu coba lagi.';
-
-            $this->dispatch(
-                'sweet-alert',
-                icon: 'error',
-                title: 'QR tidak dapat diverifikasi',
-                text: $this->qresStatus,
-            );
+            $lookupResult = app(QrVerificationService::class)->lookup($lookupInput, $source);
+        } catch (QrLookupException $exception) {
+            $this->showLookupFailure($exception, $requestToken);
 
             return;
         }
 
-        $statusCode = $response->status();
-        $body = $response->json();
-
-        Log::info('QREM verification response received.', [
-            'transaction_id' => $this->transactionId,
-            'http_status' => $statusCode,
-            'api_status' => is_array($body) ? ($body['status'] ?? null) : null,
-        ]);
-
-        if ($statusCode !== 200 || ! is_array($body) || (string) ($body['status'] ?? '') !== '200') {
-            $qrNotFound = $statusCode === 404 || (is_array($body) && (string) ($body['status'] ?? '') === '404');
-            $message = $qrNotFound
-                ? 'QR code tidak ditemukan. Pastikan QR yang dimasukkan benar.'
-                : (is_array($body) && is_string($body['message'] ?? null)
-                    ? $body['message']
-                    : 'Gagal memverifikasi QR code dari QRES.');
-
-            $this->qresStatus = $message;
-
-            $this->dispatch(
-                'sweet-alert',
-                icon: 'error',
-                title: $qrNotFound ? 'QR tidak ditemukan' : 'Verifikasi QR gagal',
-                text: $message,
-            );
-
+        if (! $this->isCurrentVerificationRequest($requestToken)) {
             return;
         }
-
-        $itemData = is_array($body['data'] ?? null)
-            ? ($body['data']['item_qr'] ?? null)
-            : null;
-
-        if (! is_array($itemData)) {
-            $this->qresStatus = 'Data item tidak ditemukan di respons API.';
-
-            $this->dispatch(
-                'sweet-alert',
-                icon: 'error',
-                title: 'Data tidak ditemukan',
-                text: 'Respons API tidak mengandung data item QR.',
-            );
-
-            return;
-        }
-
-        $kodeItemCore = $this->qremText($itemData['kode_item_core'] ?? null) ?? $link;
-        $produkNama = $this->qremText($itemData['produk_nama'] ?? null) ?? 'EmasKU';
-        $gramasi = $this->qremText($itemData['gramasi'] ?? null);
-        $productionCode = $this->qremText($itemData['kode_produksi'] ?? null);
-        $sku = $this->qremText($itemData['sku'] ?? null);
 
         $transaction = BuybackTransaction::query()
             ->whereKey($this->transactionId)
@@ -436,10 +461,7 @@ class VerifyBuyback extends Page
         $item = DB::transaction(function () use (
             $transaction,
             $link,
-            $kodeItemCore,
-            $gramasi,
-            $productionCode,
-            $sku,
+            $lookupResult,
         ): BuybackItem|string {
             $transaction = BuybackTransaction::query()
                 ->whereKey($transaction->getKey())
@@ -455,7 +477,7 @@ class VerifyBuyback extends Page
             }
 
             $goldTypeId = $transaction->resolveGoldTypeIdForNextScannedItem(
-                weight: is_numeric($gramasi) ? (float) $gramasi : null,
+                weight: is_numeric($lookupResult->weight) ? (float) $lookupResult->weight : null,
             );
 
             if ($goldTypeId === null) {
@@ -465,11 +487,12 @@ class VerifyBuyback extends Page
             $item = $transaction->items()->create([
                 'gold_type_id' => $goldTypeId,
                 'identification_method' => 'qr_link',
-                'identification_code' => $kodeItemCore,
+                'identification_code' => $lookupResult->itemCoreCode,
                 'qr_link_snapshot' => $link,
-                'production_code_snapshot' => $productionCode,
-                'sku_snapshot' => $sku,
-                'weight_snapshot' => is_numeric($gramasi) ? (float) $gramasi : null,
+                'production_code_snapshot' => $lookupResult->productionCode,
+                'sku_snapshot' => $lookupResult->sku,
+                'weight_snapshot' => is_numeric($lookupResult->weight) ? (float) $lookupResult->weight : null,
+                'authenticity_snapshot' => $lookupResult->authenticity,
                 'item_status' => 'pending',
             ]);
 
@@ -512,20 +535,11 @@ class VerifyBuyback extends Page
             return;
         }
 
-        $this->verifiedGoldInfo = [
-            'link' => $this->qremText($itemData['link'] ?? null) ?? $link,
-            'production_code' => $productionCode,
-            'weight' => $gramasi,
-            'product_name' => $produkNama,
-            'collection' => $this->qremText($itemData['collection'] ?? null),
-            'series' => $this->qremText($itemData['series'] ?? null),
-            'sku' => $this->qremText($itemData['sku'] ?? null),
-            'item_core_code' => $kodeItemCore,
-        ];
+        $this->verifiedGoldInfo = $lookupResult->toState();
         $this->qresWasVerified = true;
         $this->barcodeWasRecognized = true;
-        $weightLabel = $gramasi !== null ? "{$gramasi} g" : 'berat tidak tersedia';
-        $this->qresStatus = "QR {$link} diverifikasi — {$produkNama} ({$weightLabel})";
+        $weightLabel = $lookupResult->weight !== null ? "{$lookupResult->weight} g" : 'berat tidak tersedia';
+        $this->qresStatus = "QR {$link} diverifikasi — {$lookupResult->productName} ({$weightLabel})";
         $this->scanStatus = $this->qresStatus;
         $this->barcodeInput = '';
 
@@ -534,11 +548,16 @@ class VerifyBuyback extends Page
         $this->redirectToInspectionWhenScannableTargetReached($item);
     }
 
-    public function verifyQR(string $link, string $scanMode = 'camera'): void
+    public function verifyQR(string $link, string $scanMode = 'camera', ?int $requestToken = null): void
     {
         abort_unless(auth()->user()?->can('buyback.scan'), 403);
 
-        $this->verifyQresLink($link, $scanMode);
+        $this->verifyQresLink(
+            $link,
+            $scanMode,
+            QrVerificationSource::Camera,
+            $requestToken,
+        );
     }
 
     private function inspectionUrl(BuybackItem $item): string
@@ -565,15 +584,64 @@ class VerifyBuyback extends Page
         $this->redirect($this->inspectionUrl($item));
     }
 
-    private function qremText(mixed $value): ?string
+    private function beginVerificationRequest(?int $requestToken): ?int
     {
-        if (! is_string($value) && ! is_numeric($value)) {
+        $requestToken ??= $this->verificationRequestToken + 1;
+
+        if ($requestToken <= $this->verificationRequestToken) {
             return null;
         }
 
-        $text = trim((string) $value);
+        $this->verificationRequestToken = $requestToken;
 
-        return $text === '' ? null : $text;
+        return $requestToken;
+    }
+
+    private function isCurrentVerificationRequest(int $requestToken): bool
+    {
+        return $this->verificationRequestToken === $requestToken;
+    }
+
+    private function resetVerificationState(): void
+    {
+        $this->verifiedGoldInfo = null;
+        $this->barcodeWasRecognized = false;
+        $this->qresWasVerified = false;
+        $this->qresStatus = null;
+        $this->scanStatus = null;
+        $this->resetErrorBag('barcodeInput');
+    }
+
+    private function showLookupFailure(QrLookupException $exception, int $requestToken): void
+    {
+        if (! $this->isCurrentVerificationRequest($requestToken)) {
+            return;
+        }
+
+        Log::warning('Buyback QR lookup failed.', [
+            'transaction_id' => $this->transactionId,
+            'failure' => $exception->failure->value,
+        ]);
+
+        $this->qresStatus = $exception->getMessage();
+        $title = match ($exception->failure) {
+            QrLookupFailure::NotFound => 'QR tidak ditemukan',
+            QrLookupFailure::UnsupportedLookup => 'Pencarian kode belum didukung',
+            QrLookupFailure::AuthError => 'Verifikasi QREM perlu diperiksa',
+            QrLookupFailure::UpstreamTimeout => 'QR tidak dapat diverifikasi',
+            QrLookupFailure::InvalidResponse => 'Verifikasi QR gagal',
+        };
+
+        if ($exception instanceof UnsupportedLookupException) {
+            $this->scanStatus = $this->qresStatus;
+        }
+
+        $this->dispatch(
+            'sweet-alert',
+            icon: 'error',
+            title: $title,
+            text: $this->qresStatus,
+        );
     }
 
     private function hasReachedItemLimit(BuybackTransaction $transaction): bool
