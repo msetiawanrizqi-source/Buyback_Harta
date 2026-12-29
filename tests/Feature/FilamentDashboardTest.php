@@ -4617,7 +4617,7 @@ class FilamentDashboardTest extends TestCase
             ]), false)
             ->assertDontSee('Kelola / Setting MPDM')
             ->assertDontSee('Master Data Printer (MPDM)')
-            ->assertSee('Kembali ke daftar transaksi')
+            ->assertSee('Kembali ke Daftar Transaksi')
             ->assertSee('/admin/buyback-transactions', false)
             ->assertSee('Channel')
             ->assertSee('BB-DETAIL-001')
@@ -4628,7 +4628,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSeeInOrder([
                 '<th>Barang / identitas</th>',
                 '<th>Jenis emas</th>',
-                '<th>Berat QR / QC</th>',
+                '<th>Berat Standar/QC</th>',
                 '<th>Selisih</th>',
                 '<th>Status</th>',
                 '<th>Hasil bobot QC</th>',
@@ -4655,6 +4655,58 @@ class FilamentDashboardTest extends TestCase
             '-',
             trim($recommendationLabels->item(0)->textContent),
         );
+    }
+
+    public function test_transaction_details_show_goldbar_standard_weight_when_qr_weight_is_missing(): void
+    {
+        [$transactionId] = $this->createScannerTransaction();
+        $goldTypeId = $this->createSupportedReceptionGoldTypes()['kilobar'];
+        $now = now();
+        $itemId = DB::table('buyback_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'gold_type_id' => $goldTypeId,
+            'identification_method' => 'manual',
+            'identification_code' => 'EMA-00000',
+            'weight_snapshot' => null,
+            'item_status' => 'approved',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'item_id');
+        $inspectionId = DB::table('inspections')->insertGetId([
+            'item_id' => $itemId,
+            'inspected_by' => auth()->id(),
+            'result_status' => 'approved',
+            'inspected_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'inspection_id');
+        $checklistId = DB::table('inspection_checklists')->insertGetId([
+            'gold_type_id' => $goldTypeId,
+            'checklist_name' => 'Berat Emas',
+            'is_required' => true,
+            'display_order' => 1,
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'checklist_id');
+        DB::table('inspection_details')->insert([
+            'inspection_id' => $inspectionId,
+            'checklist_id' => $checklistId,
+            'checklist_name_snapshot' => 'Berat Emas',
+            'result' => 'pass',
+            'manual_value' => '249.000',
+            'standard_weight_snapshot' => '250.000',
+            'weight_difference_snapshot' => '1.000',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->get(BuybackTransactionDetails::getUrl(['record' => $transactionId]))
+            ->assertOk()
+            ->assertSee('<th>Berat Standar/QC</th>', false)
+            ->assertSee('<span>250 g</span>', false)
+            ->assertSee('<small>QC: 249 g</small>', false);
     }
 
     public function test_transaction_details_show_active_qc_recommendation_or_dash_when_unavailable(): void
@@ -5152,6 +5204,7 @@ class FilamentDashboardTest extends TestCase
             'checklist_name_snapshot' => 'Berat Emas',
             'result' => 'measured',
             'manual_value' => '1000.000',
+            'standard_weight_snapshot' => '1000.000',
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -5235,7 +5288,7 @@ class FilamentDashboardTest extends TestCase
             ->assertSee('<th>Jenis Emas</th>', false)
             ->assertSee('<th>SKU</th>', false)
             ->assertSee('<th>Jumlah</th>', false)
-            ->assertSee('<th>Berat Terdaftar Pada Sistem</th>', false)
+            ->assertSee('<th>Berat Standar</th>', false)
             ->assertSee('<th>Berat Hasil Pemeriksaan</th>', false)
             ->assertSee('<td>Small Goldbar</td>', false)
             ->assertSee('<td>Goldbar</td>', false)
@@ -5247,11 +5300,11 @@ class FilamentDashboardTest extends TestCase
                 '<td>—</td>',
                 '<td>Goldbar</td>',
                 '<td>1</td>',
-                '<td>—</td>',
+                '<td>1.000 g</td>',
                 '<td>1.000 g</td>',
                 '<th>Total keseluruhan</th>',
                 '<th>2</th>',
-                '<th>12,5 g</th>',
+                '<th>1.012,5 g</th>',
                 '<th>1.000 g</th>',
             ], false)
             ->assertDontSee('Total Micro/Small Goldbar:')

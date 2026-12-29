@@ -119,7 +119,7 @@
                             <tr>
                                 <th>Barang / identitas</th>
                                 <th>Jenis emas</th>
-                                <th>Berat QR / QC</th>
+                                <th>Berat Standar/QC</th>
                                 <th>Selisih</th>
                                 <th>Status</th>
                                 <th>Hasil bobot QC</th>
@@ -132,6 +132,10 @@
                                     $weightDetail = $item->inspection?->details
                                         ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas');
                                     $manualWeight = $weightDetail?->manual_value;
+                                    $displayWeight = $item->weight_snapshot;
+                                    if ($displayWeight === null && $item->goldTypeLabelForHistory() === 'Goldbar') {
+                                        $displayWeight = $weightDetail?->standard_weight_snapshot;
+                                    }
                                     $weightDifference = is_numeric($weightDetail?->weight_difference_snapshot)
                                         ? (float) $weightDetail->weight_difference_snapshot
                                         : (is_numeric($item->weight_snapshot) && is_numeric($manualWeight)
@@ -170,7 +174,7 @@
                                     </td>
                                     <td>
                                         <div class="buyback-detail-stacked">
-                                            <span>{{ $item->weight_snapshot !== null ? rtrim(rtrim(number_format((float) $item->weight_snapshot, 3, ',', '.'), '0'), ',').' g' : '—' }}</span>
+                                            <span>{{ $displayWeight !== null ? rtrim(rtrim(number_format((float) $displayWeight, 3, ',', '.'), '0'), ',').' g' : '—' }}</span>
                                             <small>QC: {{ $manualWeight !== null ? rtrim(rtrim(number_format((float) $manualWeight, 3, ',', '.'), '0'), ',').' g' : '—' }}</small>
                                         </div>
                                     </td>

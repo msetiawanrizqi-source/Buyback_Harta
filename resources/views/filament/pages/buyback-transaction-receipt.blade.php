@@ -397,6 +397,9 @@
         $goldbarItems = $items->filter(
             fn ($item): bool => mb_strtolower(trim($item->goldTypeNameForHistory() ?? '')) === 'kilobar',
         )->values();
+        $standardWeightForItem = fn ($item): mixed => $item->inspection?->details
+            ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
+            ?->standard_weight_snapshot;
         $microSmallQrWeight = $microSmallItems->sum(
             fn ($item): float => is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : 0,
         );
@@ -410,20 +413,25 @@
                 ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
                 ?->manual_value,
         )->filter(fn ($weight): bool => is_numeric($weight));
+        $goldbarStandardWeights = $goldbarItems->map($standardWeightForItem)
+            ->filter(fn ($weight): bool => is_numeric($weight));
         $typeTotals = collect(['Micro Goldbar', 'Small Goldbar', 'Goldbar'])
-            ->map(function (string $typeName) use ($items): array {
+            ->map(function (string $typeName) use ($items, $standardWeightForItem): array {
                 $typeItems = $items->filter(fn ($item): bool => $item->goldTypeLabelForHistory() === $typeName);
                 $qcWeights = $typeItems->map(
                     fn ($item): mixed => $item->inspection?->details
                         ->first(fn ($detail) => mb_strtolower(trim((string) $detail->checklistNameForHistory())) === 'berat emas')
                         ?->manual_value,
                 )->filter(fn ($weight): bool => is_numeric($weight));
+                $standardWeights = $typeName === 'Goldbar'
+                    ? $typeItems->map($standardWeightForItem)->filter(fn ($weight): bool => is_numeric($weight))
+                    : collect();
 
                 return [
                     'name' => $typeName,
                     'count' => $typeItems->count(),
-                    'qr_weight' => $typeName === 'Goldbar'
-                        ? null
+                    'standard_weight' => $typeName === 'Goldbar'
+                        ? ($standardWeights->isNotEmpty() ? (float) $standardWeights->sum() : null)
                         : $typeItems->sum(fn ($item): float => is_numeric($item->weight_snapshot) ? (float) $item->weight_snapshot : 0),
                     'qc_weight' => $typeName !== 'Micro Goldbar' && $qcWeights->isNotEmpty()
                         ? (float) $qcWeights->sum()
@@ -431,6 +439,7 @@
                 ];
             })
             ->filter(fn (array $total): bool => $total['count'] > 0);
+        $registeredWeightTotal = $microSmallQrWeight + (float) $goldbarStandardWeights->sum();
         $totalQcWeight = $microSmallQcWeights->sum() + $goldbarQcWeights->sum();
     @endphp
 
@@ -644,8 +653,8 @@
                         <tr>
                             <th>Jenis Emas</th>
                             <th>Jumlah</th>
-                            @if ($microSmallItems->isNotEmpty())
-                                <th>Berat Terdaftar Pada Sistem</th>
+                            @if ($items->isNotEmpty())
+                                <th>Berat Standar</th>
                             @endif
                             <th>Berat Hasil Pemeriksaan</th>
                         </tr>
@@ -655,9 +664,9 @@
                             <tr>
                                 <td>{{ $typeTotal['name'] }}</td>
                                 <td>{{ $typeTotal['count'] }}</td>
-                                @if ($microSmallItems->isNotEmpty())
-                                    <td>{{ $typeTotal['qr_weight'] !== null
-                                        ? rtrim(rtrim(number_format((float) $typeTotal['qr_weight'], 3, ',', '.'), '0'), ',').' g'
+                                @if ($items->isNotEmpty())
+                                    <td>{{ $typeTotal['standard_weight'] !== null
+                                        ? rtrim(rtrim(number_format((float) $typeTotal['standard_weight'], 3, ',', '.'), '0'), ',').' g'
                                         : '—' }}</td>
                                 @endif
                                 <td>{{ $typeTotal['qc_weight'] !== null
@@ -668,8 +677,10 @@
                         <tr>
                             <th>Total keseluruhan</th>
                             <th>{{ $items->count() }}</th>
-                            @if ($microSmallItems->isNotEmpty())
-                                <th>{{ rtrim(rtrim(number_format((float) $microSmallQrWeight, 3, ',', '.'), '0'), ',') }} g</th>
+                            @if ($items->isNotEmpty())
+                                <th>{{ $microSmallItems->isNotEmpty() || $goldbarStandardWeights->isNotEmpty()
+                                    ? rtrim(rtrim(number_format($registeredWeightTotal, 3, ',', '.'), '0'), ',').' g'
+                                    : '—' }}</th>
                             @endif
                             <th>{{ $microSmallQcWeights->isNotEmpty() || $goldbarQcWeights->isNotEmpty()
                                 ? rtrim(rtrim(number_format((float) $totalQcWeight, 3, ',', '.'), '0'), ',').' g'
