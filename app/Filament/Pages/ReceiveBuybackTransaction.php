@@ -55,7 +55,7 @@ class ReceiveBuybackTransaction extends Page implements HasForms
             'channel_id' => count($channelOptions) === 1 ? array_key_first($channelOptions) : null,
             'received_date' => now()->toDateString(),
             'item_type_targets' => [[
-                'quantity' => null,
+                'quantity' => null, 
                 'gold_type_id' => null,
             ]],
         ]);
