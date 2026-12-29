@@ -124,6 +124,17 @@ class BuybackTransaction extends Model
         return $this->channel_name_snapshot ?? $this->channel?->channel_name;
     }
 
+    public function scopeChannelNameMatches(Builder $query, string $search): Builder
+    {
+        $searchPattern = '%'.mb_strtolower($search).'%';
+
+        return $query->where(function (Builder $query) use ($searchPattern): void {
+            $query->whereRaw('LOWER(buyback_transactions.channel_name_snapshot) LIKE ?', [$searchPattern])
+                ->orWhereHas('channel', fn (Builder $channelQuery): Builder => $channelQuery
+                    ->whereRaw('LOWER(channels.channel_name) LIKE ?', [$searchPattern]));
+        });
+    }
+
     public function departmentNameForHistory(): ?string
     {
         return $this->department_name_snapshot

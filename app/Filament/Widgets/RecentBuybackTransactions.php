@@ -40,7 +40,7 @@ class RecentBuybackTransactions extends BaseWidget
         return $table
             ->recordAction(null)
             ->recordUrl(null)
-            ->searchPlaceholder('Cari nomor transaksi, channel, atau nomor surat')
+            ->searchPlaceholder('Cari nomor transaksi, channel, pelaksana, atau nomor surat')
             ->query(
                 $transactions
                     ->with(['department', 'channel', 'creator.department'])
@@ -72,9 +72,11 @@ class RecentBuybackTransactions extends BaseWidget
                     ->label('Channel')
                     ->state(fn (BuybackTransaction $record): ?string => $record->channelNameForHistory())
                     ->placeholder('-')
-                    ->searchable(),
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query
+                        ->channelNameMatches($search)),
                 TextColumn::make('creator.full_name')
                     ->label('Pelaksana')
+                    ->searchable()
                     ->placeholder('-'),
                 TextColumn::make('received_date')
                     ->label('Tanggal Penerimaan')

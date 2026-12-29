@@ -4182,6 +4182,94 @@ class FilamentDashboardTest extends TestCase
             ->assertCanSeeTableRecords([$relationChannelTransaction]);
     }
 
+    public function test_dashboard_recent_transactions_can_search_by_performer(): void
+    {
+        $user = $this->createUser('active');
+        $user->update(['full_name' => 'Budi Hartono']);
+        $now = now();
+        $channelId = DB::table('channels')->insertGetId([
+            'channel_name' => 'Dashboard Search Channel',
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], 'channel_id');
+        $this->assignChannelToDepartment($channelId, (int) $user->department_id);
+        $matchingTransaction = $this->createDashboardTransaction(
+            $user,
+            $channelId,
+            'BB-DASHBOARD-SEARCH-001',
+            'received',
+        );
+        $otherTransaction = $this->createDashboardTransaction(
+            $user,
+            $channelId,
+            'BB-DASHBOARD-SEARCH-002',
+            'received',
+        );
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $otherTransaction->transaction_id)
+            ->update(['created_by' => null]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+
+        Livewire::test(RecentBuybackTransactions::class)
+            ->searchTable('budi')
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$matchingTransaction]);
+    }
+
+    public function test_completed_transaction_list_searches_channel_and_performer(): void
+    {
+        $user = $this->createUser('active');
+        $now = now();
+        $channelIds = [];
+
+        foreach (['Channel Search A', 'Marketplace Search'] as $channelName) {
+            $channelId = DB::table('channels')->insertGetId([
+                'channel_name' => $channelName,
+                'status' => 'active',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], 'channel_id');
+            $channelIds[] = $channelId;
+            $this->assignChannelToDepartment($channelId, (int) $user->department_id);
+        }
+
+        $snapshotChannelTransaction = $this->createDashboardTransaction(
+            $user,
+            $channelIds[0],
+            'BB-COMPLETED-SEARCH-001',
+            'completed',
+        );
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $snapshotChannelTransaction->transaction_id)
+            ->update([
+                'channel_name_snapshot' => 'Historical BSI Channel',
+                'created_by' => null,
+            ]);
+        $relationChannelTransaction = $this->createDashboardTransaction(
+            $user,
+            $channelIds[1],
+            'BB-COMPLETED-SEARCH-002',
+            'completed',
+        );
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+
+        Livewire::test(ListBuybackItems::class)
+            ->searchTable('historical bsi')
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$snapshotChannelTransaction])
+            ->searchTable('marketplace')
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$relationChannelTransaction])
+            ->searchTable('Panel Test User')
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$relationChannelTransaction]);
+    }
+
     public function test_transaction_list_filters_by_channel_with_other_filters_and_reset(): void
     {
         $user = $this->createUser('active');

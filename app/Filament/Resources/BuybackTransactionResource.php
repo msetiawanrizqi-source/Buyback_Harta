@@ -196,13 +196,7 @@ class BuybackTransactionResource extends Resource
                     ->state(fn (BuybackTransaction $record): ?string => $record->channelNameForHistory())
                     ->label('Channel')
                     ->searchable(query: fn (Builder $query, string $search): Builder => $query
-                        ->where(function (Builder $query) use ($search): void {
-                            $searchPattern = '%'.mb_strtolower($search).'%';
-
-                            $query->whereRaw('LOWER(channel_name_snapshot) LIKE ?', [$searchPattern])
-                                ->orWhereHas('channel', fn (Builder $channelQuery): Builder => $channelQuery
-                                    ->whereRaw('LOWER(channels.channel_name) LIKE ?', [$searchPattern]));
-                        }))
+                        ->channelNameMatches($search))
                     ->sortable(),
                 TextColumn::make('creator.full_name')
                     ->label('Pelaksana')

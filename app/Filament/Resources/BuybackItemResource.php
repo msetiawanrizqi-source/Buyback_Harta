@@ -75,9 +75,12 @@ class BuybackItemResource extends Resource
                 TextColumn::make('channel_name_snapshot')
                     ->state(fn (BuybackTransaction $record): ?string => $record->channelNameForHistory())
                     ->label('Channel')
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query
+                        ->channelNameMatches($search))
                     ->sortable(),
                 TextColumn::make('creator.full_name')
                     ->label('Pelaksana')
+                    ->searchable()
                     ->placeholder('—'),
                 TextColumn::make('received_date')
                     ->label('Tanggal Penerimaan')
