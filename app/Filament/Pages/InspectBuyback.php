@@ -361,7 +361,8 @@ class InspectBuyback extends Page
                     $this->usesWeightToleranceMeasurement($checklist)
                     && ($this->standardWeightForChecklist($checklist) === null
                         || ! is_numeric($value)
-                        || (float) $value <= 0)
+                        || (float) $value <= 0
+                        || $this->actualWeightExceedsStandardForChecklist($checklist, $value))
                 ) {
                     $missing++;
 
@@ -784,6 +785,18 @@ class InspectBuyback extends Page
             (int) round($standardWeight * 1000)
             - (int) round((float) $actualWeight * 1000),
         ) / 1000;
+    }
+
+    public function actualWeightExceedsStandardForChecklist(
+        InspectionChecklist $checklist,
+        mixed $actualWeight = null,
+    ): bool {
+        $standardWeight = $this->standardWeightForChecklist($checklist);
+        $actualWeight ??= $this->checklistValues[$checklist->getKey()] ?? null;
+
+        return $standardWeight !== null
+            && is_numeric($actualWeight)
+            && (float) $actualWeight > $standardWeight;
     }
 
     /**
@@ -1297,6 +1310,32 @@ class InspectBuyback extends Page
                 foreach ($messages as $message) {
                     $this->addError($field, $message);
                 }
+            }
+
+            return null;
+        }
+
+        $weightErrors = [];
+        foreach ($checklists as $checklist) {
+            if (
+                $this->usesWeightToleranceMeasurement($checklist)
+                && $this->actualWeightExceedsStandardForChecklist(
+                    $checklist,
+                    $this->checklistValues[$checklist->getKey()] ?? null,
+                )
+            ) {
+                $weightErrors["checklistValues.{$checklist->getKey()}"] =
+                    'Berat aktual tidak boleh melebihi berat standar.';
+            }
+        }
+
+        if ($weightErrors !== []) {
+            if ($decision !== null) {
+                throw ValidationException::withMessages($weightErrors);
+            }
+
+            foreach ($weightErrors as $field => $message) {
+                $this->addError($field, $message);
             }
 
             return null;

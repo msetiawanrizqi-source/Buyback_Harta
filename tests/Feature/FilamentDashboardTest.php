@@ -8781,27 +8781,32 @@ class FilamentDashboardTest extends TestCase
             ->assertSet("scaleValues.{$weightChecklistId}", 0)
             ->assertSee('9.000 g')
             ->assertSee('qc-weight-actual-warning', false)
-            ->assertSee('Berat aktual melebihi berat standar sebesar 9.000 g.')
+            ->assertSee('Berat aktual melebihi berat standar sebesar 9.000 g. Hasil QC tidak dapat disimpan.')
             ->assertDontSee('Selisih berat:')
             ->assertDontSee('Di luar toleransi')
             ->assertDontSee('Di luar rentang toleransi master')
             ->assertSee('0,00');
 
+        $this->assertFalse($edit->instance()->canSaveQc());
+        $this->assertMatchesRegularExpression(
+            '/<button(?=[^>]*type="submit")(?=[^>]*disabled)[^>]*>[\s\S]*?Simpan Hasil QC[\s\S]*?<\/button>/',
+            $edit->html(),
+        );
         $largeDifferenceScore = $edit->instance()->recommendationScore();
         $this->assertSame(0.0, $largeDifferenceScore);
         $edit->call('saveInspection')
-            ->assertHasNoErrors()
+            ->assertHasErrors(["checklistValues.{$weightChecklistId}"])
             ->call('saveInspection', 'approved', $largeDifferenceScore)
-            ->assertHasNoErrors();
+            ->assertHasErrors(["checklistValues.{$weightChecklistId}"]);
 
         $this->assertDatabaseHas('inspection_details', [
             'checklist_id' => $weightChecklistId,
-            'standard_weight_snapshot' => '1000.000',
-            'manual_value' => '10000.000',
-            'weight_difference_snapshot' => '9000.000',
-            'tolerance_minimum_snapshot' => null,
-            'tolerance_maximum_snapshot' => null,
-            'scale_value_snapshot' => 0,
+            'standard_weight_snapshot' => '126.000',
+            'manual_value' => '124.500',
+            'weight_difference_snapshot' => '1.500',
+            'tolerance_minimum_snapshot' => '0.501',
+            'tolerance_maximum_snapshot' => '10.000',
+            'scale_value_snapshot' => 2,
             'scale_percentage_snapshot' => '0.00',
             'score_snapshot' => '0.0000',
         ]);

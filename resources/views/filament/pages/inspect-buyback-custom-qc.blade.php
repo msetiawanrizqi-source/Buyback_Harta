@@ -158,9 +158,10 @@
                                 $isWeightToleranceChecklist = $hasWeightToleranceMaster
                                     && $this->usesWeightToleranceMeasurement($checklist);
                                 $actualWeight = $checklistValues[$checklistId] ?? null;
-                                $actualWeightExceedsStandard = $standardWeight !== null
-                                    && is_numeric($actualWeight)
-                                    && (float) $actualWeight > $standardWeight;
+                                $actualWeightExceedsStandard = $this->actualWeightExceedsStandardForChecklist(
+                                    $checklist,
+                                    $actualWeight,
+                                );
                                 $weightDifference = $isWeightToleranceChecklist
                                     ? $this->weightDifferenceForChecklist($checklist)
                                     : null;
@@ -280,7 +281,7 @@
                                             <div class="qc-weight-tolerance-summary rounded-md border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs dark:border-gray-700 dark:bg-gray-800">
                                                 @if ($actualWeightExceedsStandard)
                                                     <p class="qc-weight-actual-warning" role="status">
-                                                        Berat aktual melebihi berat standar sebesar {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $actualWeight - $standardWeight) }} g.
+                                                        Berat aktual melebihi berat standar sebesar {{ \App\Filament\Widgets\WeightDiscrepancies::formatWeight((float) $actualWeight - $standardWeight) }} g. Hasil QC tidak dapat disimpan.
                                                     </p>
                                                 @endif
                                                 @if (! $actualWeightExceedsStandard)
