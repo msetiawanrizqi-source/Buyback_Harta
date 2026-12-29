@@ -130,8 +130,11 @@ class BuybackTransaction extends Model
 
         return $query->where(function (Builder $query) use ($searchPattern): void {
             $query->whereRaw('LOWER(buyback_transactions.channel_name_snapshot) LIKE ?', [$searchPattern])
-                ->orWhereHas('channel', fn (Builder $channelQuery): Builder => $channelQuery
-                    ->whereRaw('LOWER(channels.channel_name) LIKE ?', [$searchPattern]));
+                ->orWhere(function (Builder $query) use ($searchPattern): void {
+                    $query->whereNull('buyback_transactions.channel_name_snapshot')
+                        ->whereHas('channel', fn (Builder $channelQuery): Builder => $channelQuery
+                            ->whereRaw('LOWER(channels.channel_name) LIKE ?', [$searchPattern]));
+                });
         });
     }
 

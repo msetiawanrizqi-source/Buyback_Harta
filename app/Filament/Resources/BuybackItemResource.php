@@ -88,7 +88,7 @@ class BuybackItemResource extends Resource
                     ->sortable(),
                 TextColumn::make('letter_number')
                     ->label('Nomor Surat')
-                    ->searchable(),
+                    ->searchable(isIndividual: true, isGlobal: false),
                 TextColumn::make('items_count')
                     ->label('Jumlah Barang')
                     ->state(fn (BuybackTransaction $record): int => $record->itemCountForDisplay())

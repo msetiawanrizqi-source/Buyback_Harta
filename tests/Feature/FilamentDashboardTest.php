@@ -384,9 +384,10 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('Pengaturan profil')
             ->assertDontSee('name="current_password"', false);
 
-        $this->get('/admin/profile')
+        $this->from('/admin')->get('/admin/profile')
             ->assertOk()
             ->assertSee('Profil Pengguna')
+            ->assertSee('class="admin-profile-cancel-button" href="'.url('/admin').'"', false)
             ->assertSee('Informasi Profil')
             ->assertSee('Keamanan Akun')
             ->assertSee('Departemen')
@@ -400,6 +401,11 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('JPG, PNG, atau WEBP. Maksimal 2 MB.')
             ->assertSee('class="admin-profile-dialog"', false)
             ->assertSee('name="current_password"', false);
+
+        $this->from('/admin/profile')
+            ->get('/admin/profile')
+            ->assertOk()
+            ->assertSee('class="admin-profile-cancel-button" href="'.url('/admin').'"', false);
 
         $this->from('/admin/profile')
             ->post(route('admin.profile.update'), [
@@ -4254,6 +4260,19 @@ class FilamentDashboardTest extends TestCase
             'BB-COMPLETED-SEARCH-002',
             'completed',
         );
+        $letterNumberOnlyTransaction = $this->createDashboardTransaction(
+            $user,
+            $channelIds[1],
+            'BB-COMPLETED-SEARCH-003',
+            'completed',
+        );
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $letterNumberOnlyTransaction->transaction_id)
+            ->update([
+                'channel_name_snapshot' => 'Mandiri',
+                'letter_number' => 'BB-BSI-12-2026-002',
+                'created_by' => null,
+            ]);
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($user);
@@ -4267,7 +4286,15 @@ class FilamentDashboardTest extends TestCase
             ->assertCanSeeTableRecords([$relationChannelTransaction])
             ->searchTable('Panel Test User')
             ->assertCountTableRecords(1)
-            ->assertCanSeeTableRecords([$relationChannelTransaction]);
+            ->assertCanSeeTableRecords([$relationChannelTransaction])
+            ->searchTable('BSI')
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$snapshotChannelTransaction])
+            ->assertCanNotSeeTableRecords([$letterNumberOnlyTransaction])
+            ->searchTable('')
+            ->searchTableColumns(['letter_number' => 'BB-BSI'])
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$letterNumberOnlyTransaction]);
     }
 
     public function test_transaction_list_filters_by_channel_with_other_filters_and_reset(): void

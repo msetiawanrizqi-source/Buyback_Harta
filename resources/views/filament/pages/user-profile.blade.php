@@ -2,6 +2,18 @@
     @php
         $user = filament()->auth()->user();
         $avatarUrl = $user->profileAvatarUrl();
+        $dashboardUrl = \App\Filament\Pages\Dashboard::getUrl();
+        $profileCancelUrl = url()->previous($dashboardUrl);
+        $profileCancelOrigin = parse_url($profileCancelUrl);
+        $currentOrigin = parse_url(request()->root());
+        $profileCancelPath = $profileCancelOrigin['path'] ?? null;
+        $currentPath = request()->getPathInfo();
+        $isSameOrigin = strtolower($profileCancelOrigin['scheme'] ?? '') === strtolower($currentOrigin['scheme'] ?? '')
+            && strtolower($profileCancelOrigin['host'] ?? '') === strtolower($currentOrigin['host'] ?? '')
+            && ($profileCancelOrigin['port'] ?? null) === ($currentOrigin['port'] ?? null);
+        if (! $isSameOrigin || trim((string) $profileCancelPath, '/') === trim($currentPath, '/')) {
+            $profileCancelUrl = $dashboardUrl;
+        }
         $profileErrors = session('profile_errors', []);
         $passwordErrors = session('password_errors', []);
         $initials = str(filament()->getUserName($user))
@@ -169,7 +181,7 @@
             </div>
 
             <div class="admin-profile-actions">
-                <a class="admin-profile-cancel-button" href="{{ \App\Filament\Pages\UserProfile::getUrl() }}">Batal</a>
+                <a class="admin-profile-cancel-button" href="{{ $profileCancelUrl }}">Batal</a>
                 <x-filament::button type="submit" icon="heroicon-o-check">
                     Simpan Perubahan
                 </x-filament::button>
