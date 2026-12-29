@@ -4130,6 +4130,58 @@ class FilamentDashboardTest extends TestCase
             ->assertCanSeeTableRecords([$todayTransaction, $yesterdayTransaction]);
     }
 
+    public function test_transaction_list_searches_channel_snapshots_channels_and_performers(): void
+    {
+        $user = $this->createUser('active');
+        $now = now();
+        $channelIds = [];
+
+        foreach (['Channel Search A', 'Marketplace Search'] as $channelName) {
+            $channelId = DB::table('channels')->insertGetId([
+                'channel_name' => $channelName,
+                'status' => 'active',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], 'channel_id');
+            $channelIds[] = $channelId;
+            $this->assignChannelToDepartment($channelId, (int) $user->department_id);
+        }
+
+        $snapshotChannelTransaction = $this->createDashboardTransaction(
+            $user,
+            $channelIds[0],
+            'BB-SEARCH-CHANNEL-001',
+            'received',
+        );
+        DB::table('buyback_transactions')
+            ->where('transaction_id', $snapshotChannelTransaction->transaction_id)
+            ->update([
+                'channel_name_snapshot' => 'Historical BSI Channel',
+                'created_by' => null,
+            ]);
+
+        $relationChannelTransaction = $this->createDashboardTransaction(
+            $user,
+            $channelIds[1],
+            'BB-SEARCH-CHANNEL-002',
+            'received',
+        );
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($user);
+
+        Livewire::test(ListBuybackTransactions::class)
+            ->searchTable('historical bsi')
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$snapshotChannelTransaction])
+            ->searchTable('marketplace')
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$relationChannelTransaction])
+            ->searchTable('Panel Test User')
+            ->assertCountTableRecords(1)
+            ->assertCanSeeTableRecords([$relationChannelTransaction]);
+    }
+
     public function test_transaction_list_filters_by_channel_with_other_filters_and_reset(): void
     {
         $user = $this->createUser('active');
